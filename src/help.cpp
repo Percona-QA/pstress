@@ -839,6 +839,15 @@ void add_options() {
       "with int columns of some table\n in database T1_VARCHAR_1, T1_VARCHAR_2 "
       "will be replaced with varchar columns of some table in database";
   opt->setString("grammar.sql");
+
+  /* re-read the grammar file during the run */
+  opt = newOption(Option::INT, Option::GRAMMAR_FILE_RELOAD, "grammar-file-reload");
+  opt->help =
+      "Check --grammar-file every N seconds and read it again when it changed, "
+      "so another program can feed statements during the run. 0 (default) "
+      "reads it once at start. With N > 0 a missing or empty file is not an "
+      "error: the grammar action has nothing to run until the file appears";
+  opt->setInt(0);
 }
 
 Option::~Option() {}

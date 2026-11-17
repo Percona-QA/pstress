@@ -11,6 +11,8 @@
 #include <sstream>
 #include <string>
 #include <libgen.h>
+#include <chrono>
+#include <sys/stat.h>
 
 #define CR_SERVER_GONE_ERROR 2006
 #define CR_SERVER_LOST 2013
@@ -3778,15 +3780,18 @@ void alter_tablespace_rename(Thd1 *thd) {
   }
 }
 
+/* path of --grammar-file; the default grammar.sql lives next to the binary */
+static std::string grammar_file_path() {
+  auto grammar_file = opt_string(GRAMMAR_FILE);
+  if (grammar_file == "grammar.sql")
+    return std::string(binary_fullpath) + "/" + std::string(grammar_file);
+  return grammar_file;
+}
+
 /* load special sql from a file */
 static std::vector<std::string> load_grammar_sql_from() {
   std::vector<std::string> array;
-  auto grammar_file = opt_string(GRAMMAR_FILE);
-  std::string sql, file;
-  if (grammar_file == "grammar.sql")
-    file = std::string(binary_fullpath) + "/" + std::string(grammar_file);
-  else
-    file = grammar_file;
+  std::string sql, file = grammar_file_path();
 
   std::ifstream myfile(file);
   if (myfile.is_open()) {
@@ -3802,10 +3807,56 @@ static std::vector<std::string> load_grammar_sql_from() {
   return array;
 }
 
+/* The grammar statements. Without --grammar-file-reload the file is read once
+ * and must exist, as before. With --grammar-file-reload N the file is checked
+ * every N seconds and read again when its modification time changed, so an
+ * outside program (the pstress feature runner) can keep feeding statements
+ * during a run. The list is replaced as a whole: a thread keeps the list it
+ * took. A missing, empty or unreadable file never stops the run in this mode;
+ * the previous list is kept (an empty list until the first good read). */
+static std::shared_ptr<const std::vector<std::string>> grammar_lines() {
+  static std::mutex lock;
+  static std::shared_ptr<const std::vector<std::string>> lines;
+  static std::chrono::steady_clock::time_point next_check;
+  static struct timespec loaded_mtime {};
+  const int reload = options->at(Option::GRAMMAR_FILE_RELOAD)->getInt();
+
+  std::lock_guard<std::mutex> guard(lock);
+  if (reload <= 0) {
+    if (!lines)
+      lines = std::make_shared<const std::vector<std::string>>(
+          load_grammar_sql_from());
+    return lines;
+  }
+  if (!lines)
+    lines = std::make_shared<const std::vector<std::string>>();
+  auto now = std::chrono::steady_clock::now();
+  if (now < next_check)
+    return lines;
+  next_check = now + std::chrono::seconds(reload);
+
+  struct stat st;
+  if (stat(grammar_file_path().c_str(), &st) != 0)
+    return lines;
+  if (st.st_mtim.tv_sec == loaded_mtime.tv_sec &&
+      st.st_mtim.tv_nsec == loaded_mtime.tv_nsec)
+    return lines;
+  try {
+    auto fresh = load_grammar_sql_from();
+    loaded_mtime = st.st_mtim;
+    if (!fresh.empty())
+      lines = std::make_shared<const std::vector<std::string>>(std::move(fresh));
+  } catch (const std::exception &) {
+    /* keep the previous list; try again at the next check */
+  }
+  return lines;
+}
+
 /* return preformatted sql */
 static void grammar_sql(std::vector<Table *> *all_tables, Thd1 *thd) {
 
-  static std::vector<std::string> all_sql = load_grammar_sql_from();
+  auto all_sql_ptr = grammar_lines();
+  const auto &all_sql = *all_sql_ptr;
   enum sql_col_types { INT, VARCHAR };
 
   if (all_sql.size() == 0)
