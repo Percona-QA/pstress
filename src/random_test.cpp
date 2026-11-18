@@ -3977,7 +3977,25 @@ static void grammar_sql(std::vector<Table *> *all_tables, Thd1 *thd) {
                                table.name + " " + table_name + "");
     }
 
-    execute_sql(sql, thd);
+    /* A line may hold several steps separated by the marker below. They run
+     * in order on this thread's connection, so session state (user variables,
+     * prepared statements, the open transaction) carries from one step to the
+     * next; the first step that fails ends the line. */
+    static const std::string marker = "/*fx:step*/";
+    size_t from = 0;
+    while (true) {
+      size_t at = sql.find(marker, from);
+      auto step = sql.substr(from, at == std::string::npos ? std::string::npos
+                                                           : at - from);
+      auto first = step.find_first_not_of(" \t");
+      auto last = step.find_last_not_of(" \t");
+      if (first != std::string::npos &&
+          !execute_sql(step.substr(first, last - first + 1), thd))
+        break;
+      if (at == std::string::npos)
+        break;
+      from = at + marker.size();
+    }
   } else
     std::cout << "NOT ABLE TO FIND any SQL in special SQL" << std::endl;
 }
