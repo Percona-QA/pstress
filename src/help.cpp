@@ -839,7 +839,8 @@ void add_options() {
       "with int columns of some table\n in database T1_VARCHAR_1, T1_VARCHAR_2 "
       "will be replaced with varchar columns of some table in database.\nA "
       "line may hold several statements separated by /*fx:step*/; they run "
-      "in order on one connection and stop at the first failure";
+      "in order on one connection and stop at the first failure. A step "
+      "followed by /*fx:try*/ instead may fail without ending the line";
   opt->setString("grammar.sql");
 
   /* re-read the grammar file during the run */

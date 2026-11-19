@@ -3977,24 +3977,30 @@ static void grammar_sql(std::vector<Table *> *all_tables, Thd1 *thd) {
                                table.name + " " + table_name + "");
     }
 
-    /* A line may hold several steps separated by the marker below. They run
-     * in order on this thread's connection, so session state (user variables,
-     * prepared statements, the open transaction) carries from one step to the
-     * next; the first step that fails ends the line. */
-    static const std::string marker = "/*fx:step*/";
+    // A line may hold several steps separated by markers. They run in order
+    // on this thread's connection, so session state (user variables, prepared
+    // statements, the open transaction) carries from one step to the next.
+    // After the step marker a failed step ends the line; after the try marker
+    // the line goes on (DROP INDEX x <try> ADD INDEX x works whether or not x
+    // exists yet).
+    static const std::string step_marker = "/*fx:step*/";
+    static const std::string try_marker = "/*fx:try*/";
     size_t from = 0;
     while (true) {
-      size_t at = sql.find(marker, from);
+      size_t at_step = sql.find(step_marker, from);
+      size_t at_try = sql.find(try_marker, from);
+      size_t at = std::min(at_step, at_try);
+      bool may_fail = at != std::string::npos && at == at_try;
       auto step = sql.substr(from, at == std::string::npos ? std::string::npos
                                                            : at - from);
       auto first = step.find_first_not_of(" \t");
       auto last = step.find_last_not_of(" \t");
       if (first != std::string::npos &&
-          !execute_sql(step.substr(first, last - first + 1), thd))
+          !execute_sql(step.substr(first, last - first + 1), thd) && !may_fail)
         break;
       if (at == std::string::npos)
         break;
-      from = at + marker.size();
+      from = at + (may_fail ? try_marker.size() : step_marker.size());
     }
   } else
     std::cout << "NOT ABLE TO FIND any SQL in special SQL" << std::endl;
