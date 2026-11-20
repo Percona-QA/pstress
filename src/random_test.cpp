@@ -55,6 +55,12 @@ std::mutex ddl_logs_write;
 static std::chrono::system_clock::time_point start_time =
     std::chrono::system_clock::now();
 
+long long log_start_time_us() {
+  return std::chrono::duration_cast<std::chrono::microseconds>(
+             start_time.time_since_epoch())
+      .count();
+}
+
 std::atomic<int> table_started(0);
 std::atomic<size_t> check_failures(0);
 std::atomic<size_t> table_completed(0);

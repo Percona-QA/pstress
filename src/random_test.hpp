@@ -513,6 +513,9 @@ struct Temporary_table : Table {
 /* true if the run uses VECTOR columns, HNSW indexes and ANN search. Set once
 by sum_of_all_options() before any table is created */
 bool vector_enabled();
+/* microseconds since the epoch of the moment the query start offsets in the
+ * thread logs (--log-query-duration) count from */
+long long log_start_time_us();
 /* Vector table: BIGINT UNSIGNED primary key, one VECTOR NOT NULL column, the
  * usual random columns and regular indexes, and an HNSW index on the vector
  * column. The primary key and the vector column can be renamed, so they are
