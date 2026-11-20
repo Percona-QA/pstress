@@ -2700,7 +2700,11 @@ bool execute_sql(const std::string &sql, Thd1 *thd) {
     auto in_time_t = std::chrono::system_clock::to_time_t(begin);
 
     std::stringstream ss;
-    ss << std::put_time(std::localtime(&in_time_t), "%Y-%m-%dT%X");
+    /* localtime_r: std::localtime() shares one buffer between threads, so a
+     * concurrent call could leave another thread's time in this one */
+    std::tm local_tm;
+    localtime_r(&in_time_t, &local_tm);
+    ss << std::put_time(&local_tm, "%Y-%m-%dT%X");
 
     thd->thread_log << ss.str() << " " << te_start.count() << "=>"
                     << te_query.count() << "ms ";
