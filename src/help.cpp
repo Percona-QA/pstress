@@ -851,6 +851,18 @@ void add_options() {
       "reads it once at start. With N > 0 a missing or empty file is not an "
       "error: the grammar action has nothing to run until the file appears";
   opt->setInt(0);
+
+  /* grammar lines from another program, one at a time */
+  opt = newOption(Option::STRING, Option::GRAMMAR_SOCKET, "grammar-socket");
+  opt->help =
+      "Unix socket of a program that hands out grammar lines (instead of "
+      "--grammar-file): when the grammar action is picked (--grammar-sql), the "
+      "thread asks for its next line and reports how each step ended. Each "
+      "thread keeps one connection; if the socket is not there yet, the "
+      "action does nothing and the thread tries again a second later. "
+      "Protocol, one text line each way: NEXT <thread> -> <line> (empty: "
+      "nothing to run), then DONE <thread> <errno>:<microseconds> per step";
+  opt->setString("");
 }
 
 Option::~Option() {}

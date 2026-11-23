@@ -13,6 +13,9 @@
 #include <libgen.h>
 #include <chrono>
 #include <sys/stat.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 #define CR_SERVER_GONE_ERROR 2006
 #define CR_SERVER_LOST 2013
@@ -3863,14 +3866,83 @@ static std::shared_ptr<const std::vector<std::string>> grammar_lines() {
 }
 
 /* return preformatted sql */
+/* --grammar-socket: each thread asks another program for its next grammar
+ * line when it needs one, and reports how the line's steps ended */
+static thread_local int live_fd = -1;
+static thread_local std::string live_buf;
+static thread_local std::chrono::steady_clock::time_point live_retry;
+
+static void live_close() {
+  if (live_fd >= 0)
+    ::close(live_fd);
+  live_fd = -1;
+  live_buf.clear();
+  live_retry = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+}
+
+static bool live_send(const std::string &text) {
+  size_t off = 0;
+  while (off < text.size()) {
+    auto n = ::send(live_fd, text.data() + off, text.size() - off, MSG_NOSIGNAL);
+    if (n <= 0)
+      return false;
+    off += n;
+  }
+  return true;
+}
+
+static bool live_read_line(std::string &line) {
+  while (true) {
+    auto nl = live_buf.find('\n');
+    if (nl != std::string::npos) {
+      line = live_buf.substr(0, nl);
+      live_buf.erase(0, nl + 1);
+      return true;
+    }
+    char chunk[65536];
+    auto n = ::recv(live_fd, chunk, sizeof(chunk), 0);
+    if (n <= 0)
+      return false;
+    live_buf.append(chunk, n);
+  }
+}
+
+/* the thread's next line from the socket; false: nothing to run now */
+static bool live_next_line(Thd1 *thd, const std::string &path,
+                           std::string &sql) {
+  if (live_fd < 0) {
+    if (std::chrono::steady_clock::now() < live_retry)
+      return false;
+    live_fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    struct sockaddr_un addr {};
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+    if (live_fd < 0 ||
+        ::connect(live_fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+      live_close();
+      return false;
+    }
+  }
+  if (!live_send("NEXT " + std::to_string(thd->thread_id) + "\n") ||
+      !live_read_line(sql)) {
+    live_close();
+    return false;
+  }
+  return !sql.empty();
+}
+
 static void grammar_sql(std::vector<Table *> *all_tables, Thd1 *thd) {
 
-  auto all_sql_ptr = grammar_lines();
-  const auto &all_sql = *all_sql_ptr;
-  enum sql_col_types { INT, VARCHAR };
-
-  if (all_sql.size() == 0)
+  static const std::string live_path = opt_string(GRAMMAR_SOCKET);
+  std::shared_ptr<const std::vector<std::string>> all_sql_ptr;
+  std::string live_sql;
+  if (live_path.empty()) {
+    all_sql_ptr = grammar_lines();
+    if (all_sql_ptr->size() == 0)
+      return;
+  } else if (!live_next_line(thd, live_path, live_sql))
     return;
+  enum sql_col_types { INT, VARCHAR };
 
   struct table {
     table(std::string n, std::vector<std::string> i, std::vector<std::string> v)
@@ -3880,7 +3952,9 @@ static void grammar_sql(std::vector<Table *> *all_tables, Thd1 *thd) {
     std::vector<std::string> varchar_col;
   };
 
-  auto sql = all_sql[rand_int(all_sql.size() - 1)];
+  auto sql = live_path.empty()
+                 ? (*all_sql_ptr)[rand_int(all_sql_ptr->size() - 1)]
+                 : live_sql;
 
   /* parse SQL in table */
   std::vector<std::vector<int>> sql_tables;
@@ -3996,6 +4070,7 @@ static void grammar_sql(std::vector<Table *> *all_tables, Thd1 *thd) {
     static const std::string step_marker = "/*fx:step*/";
     static const std::string try_marker = "/*fx:try*/";
     size_t from = 0;
+    std::string done = "DONE " + std::to_string(thd->thread_id);
     while (true) {
       size_t at_step = sql.find(step_marker, from);
       size_t at_try = sql.find(try_marker, from);
@@ -4005,13 +4080,24 @@ static void grammar_sql(std::vector<Table *> *all_tables, Thd1 *thd) {
                                                            : at - from);
       auto first = step.find_first_not_of(" \t");
       auto last = step.find_last_not_of(" \t");
-      if (first != std::string::npos &&
-          !execute_sql(step.substr(first, last - first + 1), thd) && !may_fail)
+      bool ok = true;
+      if (first != std::string::npos) {
+        auto began = std::chrono::steady_clock::now();
+        ok = execute_sql(step.substr(first, last - first + 1), thd);
+        auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                      std::chrono::steady_clock::now() - began)
+                      .count();
+        done += " " + std::to_string(ok ? 0 : mysql_errno(thd->conn)) + ":" +
+                std::to_string(us);
+      }
+      if (!ok && !may_fail)
         break;
       if (at == std::string::npos)
         break;
       from = at + (may_fail ? try_marker.size() : step_marker.size());
     }
+    if (!live_path.empty() && !live_send(done + "\n"))
+      live_close();
   } else
     std::cout << "NOT ABLE TO FIND any SQL in special SQL" << std::endl;
 }
