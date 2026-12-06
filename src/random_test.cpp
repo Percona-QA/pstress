@@ -15,7 +15,9 @@
 #define CR_SERVER_GONE_ERROR 2006
 #define CR_SERVER_LOST 2013
 using namespace rapidjson;
-std::mt19937 rng;
+/* one engine per thread: no data race between workers, and each thread's
+ * stream depends only on its own seed */
+thread_local std::mt19937 rng;
 
 const std::string TABLE_PREFIX = "tt_";
 const std::string PARTITION_SUFFIX = "_p";
@@ -603,17 +605,28 @@ pick_algorithm_lock(std::string *const algo = nullptr,
   return " LOCK=" + current_lock + ", ALGORITHM=" + current_algo;
 }
 
-/* set seed of current thread */
-int set_seed(Thd1 *thd) {
-
+/* seed of a thread, derived only from INITIAL_SEED + STEP and the thread id.
+ * Uses a local engine so it never touches (or races on) any thread's rng;
+ * yields the same values the shared-engine derivation used to */
+static int thread_seed(int thread_id) {
   auto initial_seed = opt_int(INITIAL_SEED);
   initial_seed += options->at(Option::STEP)->getInt();
+  std::mt19937 gen(initial_seed);
+  std::uniform_int_distribution<std::mt19937::result_type> dist(MIN_SEED_SIZE,
+                                                                MAX_SEED_SIZE);
+  int seed = 0;
+  for (int i = 0; i <= thread_id; i++)
+    seed = dist(gen);
+  return seed;
+}
 
-  rng = std::mt19937(initial_seed);
+/* set seed of current thread */
+int set_seed(Thd1 *thd) {
+  auto initial_seed = opt_int(INITIAL_SEED);
+  initial_seed += options->at(Option::STEP)->getInt();
   thd->thread_log << "Initial seed " << initial_seed << std::endl;
-  for (int i = 0; i < thd->thread_id; i++)
-    rand_int(MAX_SEED_SIZE, MIN_SEED_SIZE);
-  thd->seed = rand_int(MAX_SEED_SIZE, MIN_SEED_SIZE);
+  thd->seed = thread_seed(thd->thread_id);
+  rng.seed(thd->seed);
   thd->thread_log << "CURRENT SEED IS " << thd->seed << std::endl;
   return thd->seed;
 }
@@ -655,7 +668,7 @@ int rand_int(int upper, int lower) {
 /* return random float number in the range of upper and lower */
 std::string rand_float(float upper, float lower) {
   assert(upper >= lower);
-  static std::uniform_real_distribution<> dis(lower, upper);
+  std::uniform_real_distribution<> dis(lower, upper);
   std::ostringstream out;
   out << std::fixed;
   out << std::setprecision(2) << (float)(dis(rng));
@@ -664,7 +677,7 @@ std::string rand_float(float upper, float lower) {
 
 std::string rand_double(double upper, double lower) {
   assert(upper >= lower);
-  static std::uniform_real_distribution<> dis(lower, upper);
+  std::uniform_real_distribution<> dis(lower, upper);
   std::ostringstream out;
   out << std::fixed;
   out << std::setprecision(5) << (double)(dis(rng));
@@ -4303,7 +4316,7 @@ bool Thd1::load_metadata() {
   /*set seed for current step*/
   auto initial_seed = opt_int(INITIAL_SEED);
   initial_seed += options->at(Option::STEP)->getInt();
-  rng = std::mt19937(initial_seed);
+  rng.seed(initial_seed);
 
   /* create in-memory data for general tablespaces */
   create_in_memory_data();
@@ -4747,6 +4760,10 @@ bool Thd1::run_some_query() {
   std::vector<Table::TABLE_TYPES> tableTypes = {Table::NORMAL, Table::FK,
                                                 Table::PARTITION,
                                                 Table::VECTOR};
+  /* rng is thread_local: seed this thread's engine before the temporary and
+   * initial table loads, which run in every thread. Thread 0 reseeds here
+   * after load_metadata, so all threads start from the same derivation */
+  rng.seed(thread_seed(thread_id));
   execute_sql("USE " + options->at(Option::DATABASE)->getString(), this);
 
   /* first create temporary tables metadata if requried */
@@ -4852,7 +4869,7 @@ bool Thd1::run_some_query() {
       std::chrono::system_clock::time_point(begin + std::chrono::seconds(sec));
 
   /* set seed for current thread */
-  rng = std::mt19937(set_seed(this));
+  set_seed(this);
   thread_log << " value of rand_int(100) " << rand_int(100) << std::endl;
 
   /* keep disabled vector tables in saved metadata, but never select them
