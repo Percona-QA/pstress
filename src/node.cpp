@@ -111,6 +111,20 @@ int Node::startWork() {
     }
   }
   /* END log replaying */
+  /* --grammar-threads: N must leave at least one usual thread */
+  {
+    auto grammar_threads = options->at(Option::GRAMMAR_THREADS)->getInt();
+    if (grammar_threads < 0 || (grammar_threads > 0 &&
+                                grammar_threads >= myParams.threads)) {
+      std::cerr << "--grammar-threads " << grammar_threads
+                << " must be 0 or between 1 and --threads - 1 ("
+                << myParams.threads - 1 << ")" << std::endl;
+      general_log << "--grammar-threads " << grammar_threads
+                  << " is out of range for " << myParams.threads
+                  << " threads, exiting" << std::endl;
+      exit(EXIT_FAILURE);
+    }
+  }
   workers.resize(myParams.threads);
 
   for (int i = 0; i < myParams.threads; i++) {

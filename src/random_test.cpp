@@ -3931,17 +3931,23 @@ static bool live_next_line(Thd1 *thd, const std::string &path,
   return !sql.empty();
 }
 
+/* --grammar-threads: the grammar action had nothing to run on
+ * this thread's last turn, so its next turn is a usual pick */
+static thread_local bool grammar_idle = false;
+
 static void grammar_sql(std::vector<Table *> *all_tables, Thd1 *thd) {
 
   static const std::string live_path = opt_string(GRAMMAR_SOCKET);
   std::shared_ptr<const std::vector<std::string>> all_sql_ptr;
   std::string live_sql;
+  grammar_idle = true;
   if (live_path.empty()) {
     all_sql_ptr = grammar_lines();
     if (all_sql_ptr->size() == 0)
       return;
   } else if (!live_next_line(thd, live_path, live_sql))
     return;
+  grammar_idle = false;
   enum sql_col_types { INT, VARCHAR };
 
   struct table {
@@ -5025,6 +5031,12 @@ bool Thd1::run_some_query() {
   /* set seed for current thread */
   rng = std::mt19937(set_seed(this));
   thread_log << " value of rand_int(100) " << rand_int(100) << std::endl;
+  /* --grammar-threads: say in the log what this thread does */
+  if (thread_id < options->at(Option::GRAMMAR_THREADS)->getInt())
+    thread_log << "grammar-threads: thread " << thread_id
+               << " runs only grammar lines (a usual pick only after a turn "
+                  "with nothing to run)"
+               << std::endl;
 
   /* keep disabled vector tables in saved metadata, but never select them
    * for generic DML/DDL or grammar SQL */
@@ -5086,7 +5098,17 @@ bool Thd1::run_some_query() {
 
     auto table =
         all_session_tables->at(rand_int(all_session_tables->size() - 1));
-    auto option = pick_some_option();
+    /* --grammar-threads: threads 0..N-1 run only grammar lines,
+     * except right after a turn where there was nothing to run */
+    static const int grammar_threads =
+        options->at(Option::GRAMMAR_THREADS)->getInt();
+    Option::Opt option;
+    if (thread_id < grammar_threads && !grammar_idle) {
+      option = Option::GRAMMAR_SQL;
+    } else {
+      grammar_idle = false;
+      option = pick_some_option();
+    }
     ddl_query = options->at(option)->ddl == true ? true : false;
     /* helper statements and skipped actions must not count as successes */
     success = false;

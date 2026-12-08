@@ -863,6 +863,18 @@ void add_options() {
       "Protocol, one text line each way: NEXT <thread> -> <line> (empty: "
       "nothing to run), then DONE <thread> <errno>:<microseconds> per step";
   opt->setString("");
+
+  /* threads that only run grammar lines */
+  opt = newOption(Option::INT, Option::GRAMMAR_THREADS, "grammar-threads");
+  opt->help =
+      "Threads 0..N-1 run only the grammar action (--grammar-file or "
+      "--grammar-socket) instead of a weighted pick; the other threads pick "
+      "as usual (--grammar-sql still applies to them). When the grammar "
+      "action had nothing to run, the thread does one usual pick and asks "
+      "again next turn. Counted per node: each node numbers its threads "
+      "from 0. Must be 0 (default: every thread picks as usual) or "
+      "1 to --threads - 1";
+  opt->setInt(0);
 }
 
 Option::~Option() {}
