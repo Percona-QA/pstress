@@ -75,25 +75,38 @@ svg rect.c-purple { fill:var(--purple-f); stroke:var(--purple-s); }
 </svg>
 
 <h2>2. Feed mode: one trial</h2>
-<p>The default (run_in: pstress, live feed): pstress's threads ask the runner for each feature line when its grammar action comes up, run it in their own transaction, and report how it ended.</p>
-<svg viewBox="0 0 680 390" role="img"><title>Feed mode, one trial, with the live feed</title><desc>Runner on the left, pstress-ps on the right. Setup creates the feature's tables while pstress loads its own. When a pstress thread picks the grammar action it asks NEXT; the runner's live feed fills the line from a schema read at most a second ago and sends it; the thread runs the line's steps on its connection and reports DONE with each step's error code, which goes straight into the statistics. Checks compare answers on the side and write repro files; pstress logs every statement to its thread log.</desc>
+<p>The default (run_in: pstress, live feed): a pstress thread asks the runner for each feature line when it is its turn, runs it in its own transaction, and reports how it ended. Which thread asks: with weights (FEATURE_FEED_WEIGHT), any of pstress's own threads now and then; with FEATURE_FEED_THREADS, the feature threads, which run only feature lines, and with mix (--grammar-mix) also some of pstress's own work inside a transaction.</p>
+<svg viewBox="0 0 680 512" role="img"><title>Feed mode, one trial, with the live feed</title><desc>Runner on the left, pstress-ps on the right. Setup creates the feature's tables while pstress loads its own. A feature line is asked for by a pstress thread: with weights, any of pstress's own threads now and then; with FEATURE_FEED_THREADS, feature threads that run only feature lines, and with mix also some of pstress's own work inside a transaction. The thread asks NEXT; the runner's live feed fills the line from a schema read at most a second ago and sends it; the thread runs the line's steps on its connection and reports DONE with each step's error code, which goes straight into the statistics. Checks compare answers on the side and write repro files; pstress logs every statement to its thread log.</desc>
 <text class="th" x="160" y="30" text-anchor="middle">Runner (Python)</text>
 <text class="th" x="520" y="30" text-anchor="middle">pstress-ps (C++)</text>
 <g class="c-teal"><rect x="50" y="44" width="220" height="52" rx="8" stroke-width="0.5"/><text class="th" x="160" y="62" text-anchor="middle" dominant-baseline="central">Setup</text><text class="ts" x="160" y="80" text-anchor="middle" dominant-baseline="central">create the fx_ tables</text></g>
 <g class="c-gray"><rect x="410" y="44" width="220" height="52" rx="8" stroke-width="0.5"/><text class="th" x="520" y="62" text-anchor="middle" dominant-baseline="central">Load metadata</text><text class="ts" x="520" y="80" text-anchor="middle" dominant-baseline="central">its own tt_N tables</text></g>
-<g class="c-teal"><rect x="50" y="130" width="220" height="56" rx="8" stroke-width="0.5"/><text class="th" x="160" y="149" text-anchor="middle" dominant-baseline="central">Live feed</text><text class="ts" x="160" y="168" text-anchor="middle" dominant-baseline="central">fills the line now</text></g>
-<g class="c-gray"><rect x="410" y="130" width="220" height="56" rx="8" stroke-width="0.5"/><text class="th" x="520" y="149" text-anchor="middle" dominant-baseline="central">Grammar action picked</text><text class="ts" x="520" y="168" text-anchor="middle" dominant-baseline="central">by --grammar-sql weight</text></g>
-<line class="arr" x1="408" y1="146" x2="272" y2="146" marker-end="url(#arrow)"/>
-<line class="arr" x1="272" y1="172" x2="408" y2="172" marker-end="url(#arrow)"/>
-<text class="ts" x="340" y="138" text-anchor="middle">NEXT &lt;thread&gt;</text>
-<text class="ts" x="340" y="194" text-anchor="middle">the line</text>
-<g class="c-teal"><rect x="50" y="218" width="220" height="56" rx="8" stroke-width="0.5"/><text class="th" x="160" y="237" text-anchor="middle" dominant-baseline="central">Statistics</text><text class="ts" x="160" y="256" text-anchor="middle" dominant-baseline="central">exact error codes</text></g>
-<g class="c-gray"><rect x="410" y="218" width="220" height="56" rx="8" stroke-width="0.5"/><text class="th" x="520" y="237" text-anchor="middle" dominant-baseline="central">Runs the steps</text><text class="ts" x="520" y="256" text-anchor="middle" dominant-baseline="central">one connection</text></g>
-<line class="arr" x1="408" y1="246" x2="272" y2="246" marker-end="url(#arrow)"/>
-<text class="ts" x="340" y="238" text-anchor="middle">DONE errno:µs</text>
-<g class="c-teal"><rect x="50" y="304" width="220" height="52" rx="8" stroke-width="0.5"/><text class="th" x="160" y="322" text-anchor="middle" dominant-baseline="central">Checks</text><text class="ts" x="160" y="340" text-anchor="middle" dominant-baseline="central">compare, repro file</text></g>
-<g class="c-gray"><rect x="410" y="304" width="220" height="52" rx="8" stroke-width="0.5"/><text class="th" x="520" y="322" text-anchor="middle" dominant-baseline="central">Thread log</text><text class="ts" x="520" y="340" text-anchor="middle" dominant-baseline="central">every statement, in µs</text></g>
-<text class="ts" x="340" y="380" text-anchor="middle">A line is never older than the schema read (at most 1 s); one schema change per table at a time.</text>
+<g class="c-gray"><rect x="410" y="120" width="220" height="186" rx="8" stroke-width="0.5"/><text class="th" x="520" y="138" text-anchor="middle" dominant-baseline="central">A thread asks for a line</text></g>
+<text class="ts" x="420" y="164">own thread, with weights</text>
+<rect class="c-gray" x="420" y="170" width="54" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="447" y="184" text-anchor="middle" style="fill:var(--fg)">INSERT</text>
+<rect class="c-teal" x="480" y="170" width="72" height="20" rx="4" stroke-width="1" style="stroke-dasharray:4 2"/><text class="ts" x="516" y="184" text-anchor="middle" style="fill:var(--fg)">feature</text>
+<rect class="c-gray" x="558" y="170" width="62" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="589" y="184" text-anchor="middle" style="fill:var(--fg)">SELECT</text>
+<text class="ts" x="420" y="210">feature thread</text>
+<rect class="c-teal" x="420" y="216" width="62" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="451" y="230" text-anchor="middle" style="fill:var(--fg)">feature</text>
+<rect class="c-teal" x="488" y="216" width="62" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="519" y="230" text-anchor="middle" style="fill:var(--fg)">feature</text>
+<rect class="c-teal" x="556" y="216" width="64" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="588" y="230" text-anchor="middle" style="fill:var(--fg)">feature</text>
+<text class="ts" x="420" y="256">feature thread, with mix</text>
+<rect x="416" y="262" width="208" height="32" rx="6" fill="none" stroke="var(--muted)" stroke-width="1" stroke-dasharray="4 3"/>
+<rect class="c-teal" x="422" y="268" width="62" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="453" y="282" text-anchor="middle" style="fill:var(--fg)">feature</text>
+<rect class="c-gray" x="490" y="268" width="62" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="521" y="282" text-anchor="middle" style="fill:var(--fg)">UPDATE</text>
+<rect class="c-teal" x="558" y="268" width="60" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="588" y="282" text-anchor="middle" style="fill:var(--fg)">feature</text>
+<g class="c-teal"><rect x="50" y="160" width="220" height="56" rx="8" stroke-width="0.5"/><text class="th" x="160" y="179" text-anchor="middle" dominant-baseline="central">Live feed</text><text class="ts" x="160" y="198" text-anchor="middle" dominant-baseline="central">fills the line now</text></g>
+<line class="arr" x1="408" y1="176" x2="272" y2="176" marker-end="url(#arrow)"/>
+<line class="arr" x1="272" y1="202" x2="408" y2="202" marker-end="url(#arrow)"/>
+<text class="ts" x="340" y="168" text-anchor="middle">NEXT &lt;thread&gt;</text>
+<text class="ts" x="340" y="222" text-anchor="middle">the line</text>
+<g class="c-teal"><rect x="50" y="334" width="220" height="56" rx="8" stroke-width="0.5"/><text class="th" x="160" y="353" text-anchor="middle" dominant-baseline="central">Statistics</text><text class="ts" x="160" y="372" text-anchor="middle" dominant-baseline="central">exact error codes</text></g>
+<g class="c-gray"><rect x="410" y="334" width="220" height="56" rx="8" stroke-width="0.5"/><text class="th" x="520" y="353" text-anchor="middle" dominant-baseline="central">Runs the steps</text><text class="ts" x="520" y="372" text-anchor="middle" dominant-baseline="central">one connection</text></g>
+<line class="arr" x1="408" y1="362" x2="272" y2="362" marker-end="url(#arrow)"/>
+<text class="ts" x="340" y="354" text-anchor="middle">DONE errno:µs</text>
+<g class="c-teal"><rect x="50" y="418" width="220" height="52" rx="8" stroke-width="0.5"/><text class="th" x="160" y="436" text-anchor="middle" dominant-baseline="central">Checks</text><text class="ts" x="160" y="454" text-anchor="middle" dominant-baseline="central">compare, repro file</text></g>
+<g class="c-gray"><rect x="410" y="418" width="220" height="52" rx="8" stroke-width="0.5"/><text class="th" x="520" y="436" text-anchor="middle" dominant-baseline="central">Thread log</text><text class="ts" x="520" y="454" text-anchor="middle" dominant-baseline="central">every statement, in µs</text></g>
+<text class="ts" x="340" y="500" text-anchor="middle">A line is never older than the schema read (at most 1 s); one schema change per table at a time.</text>
 </svg>
 
 <h2>3. Runner mode: one trial</h2>
