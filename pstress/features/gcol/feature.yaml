@@ -1,0 +1,43 @@
+description: "EXPERIMENT: generated columns (VIRTUAL, STORED) and indexes on expressions: writes to the base columns, searches through those indexes, column and index add/drop/expression changes"
+
+# pstress's tables (tt_N) have generated columns too (CONCAT/SUBSTRING/LENGTH
+# of other columns, made at CREATE): the [pstress] lines read them, change the
+# character columns they are made from, and add/drop our own fx_ indexes on
+# them and on expressions; the checks judge pstress's tables as well.
+# Own tables:
+#   fx_gc1: VIRTUAL and STORED columns on int, string and JSON, each indexed,
+#           plus indexes on expressions
+#   fx_gc2: a virtual column on a virtual column, composite indexes
+#   fx_gc3: starts with base columns only; the [ddl] lines add, change and
+#           drop generated columns g1..g4 and expression indexes f1..f3
+table_prefix: fx_gc
+pstress_tables: true
+max_rows: 3000
+
+weights:
+  rows:   {default: 1, help: "INSERT/UPDATE/DELETE of the base columns (generated values change with them)"}
+  search: {default: 1, help: "searches through indexes on generated columns and on expressions"}
+  odd:    {default: 1, help: "NULLs, JSON without the path, strings where numbers are expected"}
+  pstress: {default: 1, help: "lines on pstress's tables (tt_N), in pstress's transactions"}
+  ddl:    {default: 1, help: "generated column add/drop/expression change, expression index add/drop"}
+
+setup:
+  - CREATE TABLE IF NOT EXISTS fx_gc1 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, a INT, b INT, s VARCHAR(30), j JSON, v_sum INT AS (a + b) VIRTUAL, s_diff INT AS (a * 2 - b) STORED, v_up VARCHAR(30) AS (UPPER(s)) VIRTUAL, v_jx INT AS (CAST(j->>'$.x' AS SIGNED)) VIRTUAL, s_jname VARCHAR(30) AS (j->>'$.name') STORED, KEY k_sum (v_sum), KEY k_diff (s_diff), KEY k_up (v_up), KEY k_jx (v_jx), KEY k_jname (s_jname), KEY e_lower ((LOWER(s))), KEY e_div ((a DIV 7), b))
+  - CREATE TABLE IF NOT EXISTS fx_gc2 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, a INT, b INT, s VARCHAR(30), j JSON, v_sum INT AS (a + b) VIRTUAL, v_twice INT AS (v_sum * 2) VIRTUAL, s_len INT AS (CHAR_LENGTH(s)) STORED, KEY k_a_sum (a, v_sum), KEY k_twice (v_twice), KEY k_len_up (s_len, s), KEY e_abs ((ABS(a - b))))
+  - CREATE TABLE IF NOT EXISTS fx_gc3 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, a INT, b INT, s VARCHAR(30), j JSON)
+
+# All seen in the first run (516955), each by design:
+expected_errors:
+  1292: "a generated column's expression cannot convert a value: CAST of a non-number $.x ([odd] documents), also on UPDATE of an older row once a new generated column covers it"
+  1264: "a generated column's value is out of range: [odd] extreme a/b (2147483647, -2147483648) in a * 2 - b, a + b ..."
+  1060: "ADD COLUMN g<N>: the column exists (all of g1..g4 taken, or a concurrent ADD)"
+  3106: "MODIFY COLUMN changes a generated column between VIRTUAL and STORED, which MySQL does not allow"
+  3757: "an expression index on an expression returning TEXT/JSON (j->>'$.name'): not allowed"
+  3751: "ADD INDEX on an expression: an existing row's value is truncated or out of range for the index"
+  1846: "ALGORITHM=INSTANT ADD of a VIRTUAL column on a table with an expression index: refused, reason says 'cannot be combined with other ALTER TABLE actions' though it is the only action (MySQL 8.4.10, 9.7.4, PS 9.7.4; an explicit indexed virtual column is fine)"
+  3754: "ADD INDEX on an expression of a pstress table's AUTO_INCREMENT column (refused by design; seen as ipkey on tt_7, run 222641); {pexpr} now skips AUTO_INCREMENT columns, so only a column renamed or changed by pstress since the schema was read"
+
+# Errors a known server bug causes: counted on their own line ("KNOWN BUG"),
+# neither expected nor unexpected.
+known_bugs:
+  1062: "AUTO_INCREMENT moved back: INSERT after a virtual column is dropped/added with its index, or an expression index is added/dropped (draft bug_draft_autoinc_drop_functional_index.md, not filed)"
