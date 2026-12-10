@@ -1,0 +1,27 @@
+description: "EXPERIMENT: spatial (GIS): POINT/GEOMETRY columns with SPATIAL indexes, Cartesian and geographic (SRID 4326), writes that move shapes, MBR*/ST_* searches, spatial index add/drop"
+
+# Own tables only (pstress has no spatial columns):
+#   fx_geo1: POINT SRID 0 (Cartesian), SPATIAL index
+#   fx_geo2: GEOMETRY SRID 0: points, line strings, polygons, SPATIAL index
+#   fx_geo3: POINT SRID 4326 (geographic: latitude, longitude), SPATIAL index
+#   fx_geo4: POINT SRID 0 without an index at first; [ddl] adds and drops sp_x
+# A SPATIAL index needs a NOT NULL column with an SRID, else the optimizer
+# never uses it. Coordinates are often whole numbers, so shapes and search
+# windows share edges and corners (boundary cases).
+table_prefix: fx_geo
+max_rows: 3000
+
+weights:
+  rows:   {default: 1, help: "INSERT/UPDATE/DELETE of shapes, including moves of existing ones"}
+  search: {default: 1, help: "MBRContains/MBRWithin/MBRIntersects and ST_Contains/ST_Within/ST_Intersects searches (the index is used for these), ST_Distance"}
+  odd:    {default: 1, help: "degenerate shapes: zero-area polygons, zero-length lines, repeated points, huge coordinates"}
+  ddl:    {default: 1, help: "SPATIAL index add/drop, OPTIMIZE, TRUNCATE"}
+
+setup:
+  - CREATE TABLE IF NOT EXISTS fx_geo1 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, g POINT NOT NULL SRID 0, n INT, SPATIAL KEY sp_g (g))
+  - CREATE TABLE IF NOT EXISTS fx_geo2 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, g GEOMETRY NOT NULL SRID 0, n INT, SPATIAL KEY sp_g (g))
+  - CREATE TABLE IF NOT EXISTS fx_geo3 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, g POINT NOT NULL SRID 4326, n INT, SPATIAL KEY sp_g (g))
+  - CREATE TABLE IF NOT EXISTS fx_geo4 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, g POINT NOT NULL SRID 0, n INT)
+
+# Start empty; add codes only once we know why they happen.
+expected_errors: {}

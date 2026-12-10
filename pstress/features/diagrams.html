@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PStress Extension Framework diagrams</title>
+<style>
+:root { --bg:#ffffff; --fg:#2c2c2a; --muted:#5f5e5a; --line:#73726c; --b:#b4b2a9;
+  --teal-f:#E1F5EE; --teal-s:#0F6E56; --teal-t:#085041;
+  --gray-f:#F1EFE8; --gray-s:#5F5E5A; --gray-t:#444441;
+  --purple-f:#EEEDFE; --purple-s:#534AB7; --purple-t:#3C3489;
+  --coral-f:#FAECE7; --coral-s:#993C1D; }
+@media (prefers-color-scheme: dark) { :root { --bg:#1f1e1d; --fg:#e8e6dc; --muted:#b4b2a9; --line:#9c9a92; --b:#5f5e5a;
+  --teal-f:#085041; --teal-s:#5DCAA5; --teal-t:#E1F5EE;
+  --gray-f:#444441; --gray-s:#B4B2A9; --gray-t:#F1EFE8;
+  --purple-f:#3C3489; --purple-s:#AFA9EC; --purple-t:#EEEDFE;
+  --coral-f:#712B13; --coral-s:#F0997B; } }
+body { background:var(--bg); color:var(--fg); font-family:system-ui, sans-serif; max-width:760px; margin:0 auto; padding:24px 16px; line-height:1.6; }
+h1 { font-size:22px; font-weight:500; } h2 { font-size:18px; font-weight:500; margin-top:40px; }
+p { color:var(--muted); }
+svg { width:100%; height:auto; display:block; }
+svg text { font-family:system-ui, sans-serif; }
+svg .th { font-size:14px; font-weight:500; fill:var(--fg); }
+svg .t { font-size:14px; fill:var(--fg); }
+svg .ts { font-size:12px; fill:var(--muted); }
+svg .arr { stroke:var(--line); stroke-width:1.5; fill:none; }
+svg .box > rect { fill:var(--gray-f); stroke:var(--gray-s); }
+svg .c-teal > rect { fill:var(--teal-f); stroke:var(--teal-s); }
+svg .c-teal > .th { fill:var(--teal-t); } svg .c-teal > .ts { fill:var(--teal-s); }
+svg .c-gray > rect { fill:var(--gray-f); stroke:var(--gray-s); }
+svg .c-gray > .th { fill:var(--gray-t); } svg .c-gray > .ts { fill:var(--gray-s); }
+svg .c-purple > rect { fill:var(--purple-f); stroke:var(--purple-s); }
+svg .c-purple > .th { fill:var(--purple-t); } svg .c-purple > .ts { fill:var(--purple-s); }
+svg .mk { stroke:var(--line); }
+svg rect.c-teal { fill:var(--teal-f); stroke:var(--teal-s); }
+svg rect.c-gray { fill:var(--gray-f); stroke:var(--gray-s); }
+svg rect.c-coral { fill:var(--coral-f); stroke:var(--coral-s); }
+svg rect.c-purple { fill:var(--purple-f); stroke:var(--purple-s); }
+</style>
+</head>
+<body>
+<h1>PStress Extension Framework diagrams</h1>
+<p>PStress Extension Framework, proof of concept: how a feature folder runs next to pstress-ps, in feed mode (run_in: pstress) and runner mode (run_in: runner).</p>
+
+<svg width="0" height="0" style="position:absolute"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="mk" d="M2 1L8 5L2 9" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs></svg>
+
+<h2>1. Regular grammar input vs the feed</h2>
+<p>Both use pstress's --grammar-file: pstress threads pick random lines from a file. Everything around that differs.</p>
+<svg viewBox="0 0 680 550" role="img"><title>Regular pstress grammar input versus the feature feed</title>
+<text class="th" x="185" y="30" text-anchor="middle">Regular grammar input</text>
+<text class="th" x="495" y="30" text-anchor="middle">Feed (run_in: pstress)</text>
+<g class="c-gray"><rect x="40" y="50" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="69" text-anchor="middle" dominant-baseline="central">Hand-written grammar.sql</text><text class="ts" x="185" y="89" text-anchor="middle" dominant-baseline="central">Fixed lines, written once</text></g>
+<g class="c-gray"><rect x="40" y="128" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="147" text-anchor="middle" dominant-baseline="central">Read once at start</text><text class="ts" x="185" y="167" text-anchor="middle" dominant-baseline="central">The list never changes</text></g>
+<g class="c-gray"><rect x="40" y="206" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="225" text-anchor="middle" dominant-baseline="central">pstress fills placeholders</text><text class="ts" x="185" y="245" text-anchor="middle" dominant-baseline="central">T1, T1_INT_1 become real names</text></g>
+<g class="c-gray"><rect x="40" y="284" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="303" text-anchor="middle" dominant-baseline="central">One line = one statement</text><text class="ts" x="185" y="323" text-anchor="middle" dominant-baseline="central">Random thread, its transaction</text></g>
+<g class="c-gray"><rect x="40" y="362" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="381" text-anchor="middle" dominant-baseline="central">Result: pstress logs only</text><text class="ts" x="185" y="401" text-anchor="middle" dominant-baseline="central">No pass or fail judgement</text></g>
+<g class="c-teal"><rect x="350" y="50" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="495" y="69" text-anchor="middle" dominant-baseline="central">Runner fills each line on request</text><text class="ts" x="495" y="89" text-anchor="middle" dominant-baseline="central">From queries.sql + live schema</text></g>
+<g class="c-teal"><rect x="350" y="128" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="495" y="147" text-anchor="middle" dominant-baseline="central">pstress asks when it runs a line</text><text class="ts" x="495" y="167" text-anchor="middle" dominant-baseline="central">--grammar-socket (live feed)</text></g>
+<g class="c-teal"><rect x="350" y="206" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="495" y="225" text-anchor="middle" dominant-baseline="central">Values already filled in</text><text class="ts" x="495" y="245" text-anchor="middle" dominant-baseline="central">Vectors, ids, metrics, tables</text></g>
+<g class="c-teal"><rect x="350" y="284" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="495" y="303" text-anchor="middle" dominant-baseline="central">One line = 1 to n steps</text><text class="ts" x="495" y="323" text-anchor="middle" dominant-baseline="central">/*fx:step*/ or /*fx:try*/, one conn</text></g>
+<g class="c-teal"><rect x="350" y="362" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="495" y="381" text-anchor="middle" dominant-baseline="central">Result: DONE with error codes</text><text class="ts" x="495" y="401" text-anchor="middle" dominant-baseline="central">Expected, unexpected, checks</text></g>
+<line x1="185" y1="106" x2="185" y2="126" class="arr" marker-end="url(#arrow)"/>
+<line x1="185" y1="184" x2="185" y2="204" class="arr" marker-end="url(#arrow)"/>
+<line x1="185" y1="262" x2="185" y2="282" class="arr" marker-end="url(#arrow)"/>
+<line x1="185" y1="340" x2="185" y2="360" class="arr" marker-end="url(#arrow)"/>
+<line x1="495" y1="106" x2="495" y2="126" class="arr" marker-end="url(#arrow)"/>
+<line x1="495" y1="184" x2="495" y2="204" class="arr" marker-end="url(#arrow)"/>
+<line x1="495" y1="262" x2="495" y2="282" class="arr" marker-end="url(#arrow)"/>
+<line x1="495" y1="340" x2="495" y2="360" class="arr" marker-end="url(#arrow)"/>
+<g class="box"><rect x="40" y="452" width="600" height="44" rx="8" stroke-width="0.5"/></g>
+<text class="th" x="340" y="474" text-anchor="middle" dominant-baseline="central">Same pstress-ps threads, transactions and server</text>
+<line x1="185" y1="418" x2="185" y2="450" class="arr" marker-end="url(#arrow)"/>
+<line x1="495" y1="418" x2="495" y2="450" class="arr" marker-end="url(#arrow)"/>
+<text class="ts" x="495" y="524" text-anchor="middle">↻ rewritten every 2 s, picked up within 1 s</text>
+</svg>
+
+<h2>2. Feed mode: one trial</h2>
+<p>The default (run_in: pstress, live feed): a pstress thread asks the runner for each feature line when it is its turn, runs it in its own transaction, and reports how it ended. Which thread asks: with weights (FEATURE_FEED_WEIGHT), any of pstress's own threads now and then; with FEATURE_FEED_THREADS, the feature threads, which run only feature lines, and with mix (--grammar-mix) also some of pstress's own work inside a transaction.</p>
+<svg viewBox="0 0 680 512" role="img"><title>Feed mode, one trial, with the live feed</title><desc>Runner on the left, pstress-ps on the right. Setup creates the feature's tables while pstress loads its own. A feature line is asked for by a pstress thread: with weights, any of pstress's own threads now and then; with FEATURE_FEED_THREADS, feature threads that run only feature lines, and with mix also some of pstress's own work inside a transaction. The thread asks NEXT; the runner's live feed fills the line from a schema read at most a second ago and sends it; the thread runs the line's steps on its connection and reports DONE with each step's error code, which goes straight into the statistics. Checks compare answers on the side and write repro files; pstress logs every statement to its thread log.</desc>
+<text class="th" x="160" y="30" text-anchor="middle">Runner (Python)</text>
+<text class="th" x="520" y="30" text-anchor="middle">pstress-ps (C++)</text>
+<g class="c-teal"><rect x="50" y="44" width="220" height="52" rx="8" stroke-width="0.5"/><text class="th" x="160" y="62" text-anchor="middle" dominant-baseline="central">Setup</text><text class="ts" x="160" y="80" text-anchor="middle" dominant-baseline="central">create the fx_ tables</text></g>
+<g class="c-gray"><rect x="410" y="44" width="220" height="52" rx="8" stroke-width="0.5"/><text class="th" x="520" y="62" text-anchor="middle" dominant-baseline="central">Load metadata</text><text class="ts" x="520" y="80" text-anchor="middle" dominant-baseline="central">its own tt_N tables</text></g>
+<g class="c-gray"><rect x="410" y="120" width="220" height="186" rx="8" stroke-width="0.5"/><text class="th" x="520" y="138" text-anchor="middle" dominant-baseline="central">A thread asks for a line</text></g>
+<text class="ts" x="420" y="164">own thread, with weights</text>
+<rect class="c-gray" x="420" y="170" width="54" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="447" y="184" text-anchor="middle" style="fill:var(--fg)">INSERT</text>
+<rect class="c-teal" x="480" y="170" width="72" height="20" rx="4" stroke-width="1" style="stroke-dasharray:4 2"/><text class="ts" x="516" y="184" text-anchor="middle" style="fill:var(--fg)">feature</text>
+<rect class="c-gray" x="558" y="170" width="62" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="589" y="184" text-anchor="middle" style="fill:var(--fg)">SELECT</text>
+<text class="ts" x="420" y="210">feature thread</text>
+<rect class="c-teal" x="420" y="216" width="62" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="451" y="230" text-anchor="middle" style="fill:var(--fg)">feature</text>
+<rect class="c-teal" x="488" y="216" width="62" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="519" y="230" text-anchor="middle" style="fill:var(--fg)">feature</text>
+<rect class="c-teal" x="556" y="216" width="64" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="588" y="230" text-anchor="middle" style="fill:var(--fg)">feature</text>
+<text class="ts" x="420" y="256">feature thread, with mix</text>
+<rect x="416" y="262" width="208" height="32" rx="6" fill="none" stroke="var(--muted)" stroke-width="1" stroke-dasharray="4 3"/>
+<rect class="c-teal" x="422" y="268" width="62" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="453" y="282" text-anchor="middle" style="fill:var(--fg)">feature</text>
+<rect class="c-gray" x="490" y="268" width="62" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="521" y="282" text-anchor="middle" style="fill:var(--fg)">UPDATE</text>
+<rect class="c-teal" x="558" y="268" width="60" height="20" rx="4" stroke-width="0.5"/><text class="ts" x="588" y="282" text-anchor="middle" style="fill:var(--fg)">feature</text>
+<g class="c-teal"><rect x="50" y="160" width="220" height="56" rx="8" stroke-width="0.5"/><text class="th" x="160" y="179" text-anchor="middle" dominant-baseline="central">Live feed</text><text class="ts" x="160" y="198" text-anchor="middle" dominant-baseline="central">fills the line now</text></g>
+<line class="arr" x1="408" y1="176" x2="272" y2="176" marker-end="url(#arrow)"/>
+<line class="arr" x1="272" y1="202" x2="408" y2="202" marker-end="url(#arrow)"/>
+<text class="ts" x="340" y="168" text-anchor="middle">NEXT &lt;thread&gt;</text>
+<text class="ts" x="340" y="222" text-anchor="middle">the line</text>
+<g class="c-teal"><rect x="50" y="334" width="220" height="56" rx="8" stroke-width="0.5"/><text class="th" x="160" y="353" text-anchor="middle" dominant-baseline="central">Statistics</text><text class="ts" x="160" y="372" text-anchor="middle" dominant-baseline="central">exact error codes</text></g>
+<g class="c-gray"><rect x="410" y="334" width="220" height="56" rx="8" stroke-width="0.5"/><text class="th" x="520" y="353" text-anchor="middle" dominant-baseline="central">Runs the steps</text><text class="ts" x="520" y="372" text-anchor="middle" dominant-baseline="central">one connection</text></g>
+<line class="arr" x1="408" y1="362" x2="272" y2="362" marker-end="url(#arrow)"/>
+<text class="ts" x="340" y="354" text-anchor="middle">DONE errno:µs</text>
+<g class="c-teal"><rect x="50" y="418" width="220" height="52" rx="8" stroke-width="0.5"/><text class="th" x="160" y="436" text-anchor="middle" dominant-baseline="central">Checks</text><text class="ts" x="160" y="454" text-anchor="middle" dominant-baseline="central">compare, repro file</text></g>
+<g class="c-gray"><rect x="410" y="418" width="220" height="52" rx="8" stroke-width="0.5"/><text class="th" x="520" y="436" text-anchor="middle" dominant-baseline="central">Thread log</text><text class="ts" x="520" y="454" text-anchor="middle" dominant-baseline="central">every statement, in µs</text></g>
+<text class="ts" x="340" y="500" text-anchor="middle">A line is never older than the schema read (at most 1 s); one schema change per table at a time.</text>
+</svg>
+
+<h2>3. Runner mode: one trial</h2>
+<p>Same setup, schema reader, checks and trimmer; the workers run statements on their own connections next to pstress-ps's unchanged load.</p>
+<svg viewBox="0 0 680 400" role="img"><title>How the feature runner works in runner mode during one trial</title>
+<text class="th" x="40" y="44">Runner (Python)</text>
+<g class="c-teal"><rect x="40" y="60" width="130" height="56" rx="8" stroke-width="0.5"/><text class="th" x="105" y="79" text-anchor="middle" dominant-baseline="central">Setup</text><text class="ts" x="105" y="99" text-anchor="middle" dominant-baseline="central">Create fx_ tables</text></g>
+<g class="c-teal"><rect x="190" y="60" width="130" height="56" rx="8" stroke-width="0.5"/><text class="th" x="255" y="79" text-anchor="middle" dominant-baseline="central">Workers</text><text class="ts" x="255" y="99" text-anchor="middle" dominant-baseline="central">Fill, run, judge</text></g>
+<g class="c-teal"><rect x="340" y="60" width="130" height="56" rx="8" stroke-width="0.5"/><text class="th" x="405" y="79" text-anchor="middle" dominant-baseline="central">Stop</text><text class="ts" x="405" y="99" text-anchor="middle" dominant-baseline="central">SIGTERM, 10 s</text></g>
+<g class="c-teal"><rect x="490" y="60" width="130" height="56" rx="8" stroke-width="0.5"/><text class="th" x="555" y="79" text-anchor="middle" dominant-baseline="central">Summary</text><text class="ts" x="555" y="99" text-anchor="middle" dominant-baseline="central">summary.txt</text></g>
+<line x1="170" y1="88" x2="188" y2="88" class="arr" marker-end="url(#arrow)"/>
+<line x1="320" y1="88" x2="338" y2="88" class="arr" marker-end="url(#arrow)"/>
+<line x1="470" y1="88" x2="488" y2="88" class="arr" marker-end="url(#arrow)"/>
+<g class="c-teal"><rect x="40" y="160" width="130" height="56" rx="8" stroke-width="0.5"/><text class="th" x="105" y="179" text-anchor="middle" dominant-baseline="central">Schema reader</text><text class="ts" x="105" y="199" text-anchor="middle" dominant-baseline="central">Live, every 1 s</text></g>
+<path d="M105 160 L105 138 L225 138 L225 120" fill="none" class="arr" marker-end="url(#arrow)"/>
+<g class="c-teal"><rect x="340" y="160" width="130" height="56" rx="8" stroke-width="0.5"/><text class="th" x="405" y="179" text-anchor="middle" dominant-baseline="central">Checks, trimmer</text><text class="ts" x="405" y="199" text-anchor="middle" dominant-baseline="central">Own connections</text></g>
+<g class="c-gray"><rect x="190" y="262" width="430" height="56" rx="8" stroke-width="0.5"/><text class="th" x="405" y="281" text-anchor="middle" dominant-baseline="central">MySQL server</text><text class="ts" x="405" y="301" text-anchor="middle" dominant-baseline="central">Same server, same tables</text></g>
+<line x1="270" y1="116" x2="270" y2="260" class="arr" marker-end="url(#arrow)"/>
+<line x1="405" y1="216" x2="405" y2="260" class="arr" marker-end="url(#arrow)"/>
+<text class="th" x="40" y="246">pstress-ps (C++)</text>
+<g class="c-purple"><rect x="40" y="262" width="130" height="56" rx="8" stroke-width="0.5"/><text class="th" x="105" y="281" text-anchor="middle" dominant-baseline="central">Own load</text><text class="ts" x="105" y="301" text-anchor="middle" dominant-baseline="central">Unchanged</text></g>
+<line x1="170" y1="290" x2="188" y2="290" class="arr" marker-end="url(#arrow)"/>
+<text class="ts" x="340" y="350" text-anchor="middle">No feed.sql and no log read-back: workers get each error code directly</text>
+<text class="ts" x="340" y="372" text-anchor="middle">and log every statement to features/thread-N.sql</text>
+</svg>
+
+<h2>4. What a test author writes</h2>
+<p>One feature folder plus one config line, no C++. The files are the same in both modes; pstress_tables: true in feature.yaml selects the feed (or run_in: pstress); otherwise the feature runs on the runner. Index DDL is written plainly; the framework makes it repeat-safe and expects the common errors.</p>
+<svg viewBox="0 0 680 420" role="img"><title>Where a test author writes a test</title>
+<rect x="40" y="30" width="290" height="262" rx="12" fill="none" stroke="var(--b)" stroke-width="0.5" stroke-dasharray="5 4"/>
+<text class="th" x="60" y="54">features/vector_hnsw/</text>
+<text class="th" x="390" y="54">Who uses it</text>
+<g class="c-teal"><rect x="60" y="70" width="250" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="89" text-anchor="middle" dominant-baseline="central">feature.yaml</text><text class="ts" x="185" y="109" text-anchor="middle" dominant-baseline="central">Tables, weights, own errors</text></g>
+<g class="c-teal"><rect x="60" y="146" width="250" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="165" text-anchor="middle" dominant-baseline="central">queries.sql</text><text class="ts" x="185" y="185" text-anchor="middle" dominant-baseline="central">w=N lines with {blanks}</text></g>
+<g class="c-teal"><rect x="60" y="222" width="250" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="241" text-anchor="middle" dominant-baseline="central">checks.py (optional)</text><text class="ts" x="185" y="261" text-anchor="middle" dominant-baseline="central">@check functions, ctx.fail</text></g>
+<g class="c-teal"><rect x="60" y="314" width="250" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="333" text-anchor="middle" dominant-baseline="central">pstress-run config</text><text class="ts" x="185" y="353" text-anchor="middle" dominant-baseline="central">FEATURES=vector_hnsw</text></g>
+<g class="c-gray"><rect x="390" y="70" width="250" height="56" rx="8" stroke-width="0.5"/><text class="th" x="515" y="89" text-anchor="middle" dominant-baseline="central">Runner setup and scoring</text><text class="ts" x="515" y="109" text-anchor="middle" dominant-baseline="central">Creates tables, judges errors</text></g>
+<g class="c-purple"><rect x="390" y="146" width="250" height="56" rx="8" stroke-width="0.5"/><text class="th" x="515" y="165" text-anchor="middle" dominant-baseline="central">Live feed, then pstress-ps</text><text class="ts" x="515" y="185" text-anchor="middle" dominant-baseline="central">lines run in pstress's threads</text></g>
+<g class="c-gray"><rect x="390" y="222" width="250" height="56" rx="8" stroke-width="0.5"/><text class="th" x="515" y="241" text-anchor="middle" dominant-baseline="central">Runner checker threads</text><text class="ts" x="515" y="261" text-anchor="middle" dominant-baseline="central">Every N s, failure keeps trial</text></g>
+<g class="c-gray"><rect x="390" y="314" width="250" height="56" rx="8" stroke-width="0.5"/><text class="th" x="515" y="333" text-anchor="middle" dominant-baseline="central">pstress-run.py</text><text class="ts" x="515" y="353" text-anchor="middle" dominant-baseline="central">Starts runner each trial</text></g>
+<line x1="310" y1="98" x2="388" y2="98" class="arr" marker-end="url(#arrow)"/>
+<line x1="310" y1="174" x2="388" y2="174" class="arr" marker-end="url(#arrow)"/>
+<line x1="310" y1="250" x2="388" y2="250" class="arr" marker-end="url(#arrow)"/>
+<line x1="310" y1="342" x2="388" y2="342" class="arr" marker-end="url(#arrow)"/>
+<text class="ts" x="340" y="402" text-anchor="middle">Teal: written by the test author. Purple: the part that runs in pstress's threads (the default).</text>
+</svg>
+
+<h2>5. How each side knows the schema</h2>
+<p>C++ pstress builds every statement from its own in-memory model of the tables it created. The runner keeps no model: its schema reader re-reads INFORMATION_SCHEMA every second, and a statement built from a stale snapshot just gets an expected error.</p>
+<svg viewBox="0 0 680 520" role="img"><title>How C++ pstress knows the schema versus the runner's schema reader</title>
+<text class="th" x="185" y="30" text-anchor="middle">C++ pstress: remembers</text>
+<text class="th" x="495" y="30" text-anchor="middle">Runner: looks it up</text>
+<g class="c-purple"><rect x="40" y="50" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="69" text-anchor="middle" dominant-baseline="central">Creates its own tables</text><text class="ts" x="185" y="89" text-anchor="middle" dominant-baseline="central">Step 1, tt_N with known layout</text></g>
+<g class="c-purple"><rect x="40" y="128" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="147" text-anchor="middle" dominant-baseline="central">In-memory Table objects</text><text class="ts" x="185" y="167" text-anchor="middle" dominant-baseline="central">Columns, indexes, encryption</text></g>
+<g class="c-purple"><rect x="40" y="206" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="225" text-anchor="middle" dominant-baseline="central">Threads build SQL from memory</text><text class="ts" x="185" y="245" text-anchor="middle" dominant-baseline="central">Never asks the server</text></g>
+<g class="c-purple"><rect x="40" y="284" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="303" text-anchor="middle" dominant-baseline="central">DDL succeeds, memory updated</text><text class="ts" x="185" y="323" text-anchor="middle" dominant-baseline="central">Under table_mutex</text></g>
+<g class="c-purple"><rect x="40" y="362" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="381" text-anchor="middle" dominant-baseline="central">Saved between steps</text><text class="ts" x="185" y="401" text-anchor="middle" dominant-baseline="central">step_N.dll, reloaded next step</text></g>
+<g class="c-teal"><rect x="350" y="50" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="495" y="69" text-anchor="middle" dominant-baseline="central">Setup creates fx_ tables</text><text class="ts" x="495" y="89" text-anchor="middle" dominant-baseline="central">From feature.yaml</text></g>
+<g class="c-teal"><rect x="350" y="128" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="495" y="147" text-anchor="middle" dominant-baseline="central">Schema reader, every 1 s</text><text class="ts" x="495" y="167" text-anchor="middle" dominant-baseline="central">INFORMATION_SCHEMA queries</text></g>
+<g class="c-teal"><rect x="350" y="206" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="495" y="225" text-anchor="middle" dominant-baseline="central">Snapshot of fx_ tables</text><text class="ts" x="495" y="245" text-anchor="middle" dominant-baseline="central">Columns, dims, indexes, max id</text></g>
+<g class="c-teal"><rect x="350" y="284" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="495" y="303" text-anchor="middle" dominant-baseline="central">Templates fill blanks</text><text class="ts" x="495" y="323" text-anchor="middle" dominant-baseline="central">{table}, {vector}, {index:vector}</text></g>
+<g class="c-teal"><rect x="350" y="362" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="495" y="381" text-anchor="middle" dominant-baseline="central">Stale snapshot? Fine</text><text class="ts" x="495" y="401" text-anchor="middle" dominant-baseline="central">Statement gets an expected error</text></g>
+<line x1="185" y1="106" x2="185" y2="126" class="arr" marker-end="url(#arrow)"/>
+<line x1="185" y1="184" x2="185" y2="204" class="arr" marker-end="url(#arrow)"/>
+<line x1="185" y1="262" x2="185" y2="282" class="arr" marker-end="url(#arrow)"/>
+<line x1="185" y1="340" x2="185" y2="360" class="arr" marker-end="url(#arrow)"/>
+<line x1="495" y1="106" x2="495" y2="126" class="arr" marker-end="url(#arrow)"/>
+<line x1="495" y1="184" x2="495" y2="204" class="arr" marker-end="url(#arrow)"/>
+<line x1="495" y1="262" x2="495" y2="282" class="arr" marker-end="url(#arrow)"/>
+<line x1="495" y1="340" x2="495" y2="360" class="arr" marker-end="url(#arrow)"/>
+<g class="c-gray"><rect x="40" y="452" width="600" height="44" rx="8" stroke-width="0.5"/><text class="th" x="340" y="474" text-anchor="middle" dominant-baseline="central">Same MySQL server</text></g>
+<line x1="185" y1="418" x2="185" y2="450" class="arr" marker-end="url(#arrow)"/>
+<line x1="495" y1="418" x2="495" y2="450" class="arr" marker-end="url(#arrow)"/>
+</svg>
+
+<h2>6. Tag weights</h2>
+<p>The framework's counterpart of C++ weight flags such as --select-fulltext N. A [tag] on a queries.sql line is a weight by itself (default 1; feature.yaml lists it only for another default or a help text); its value multiplies the weights of its lines. Values come from the defaults, and FEATURE_WEIGHTS in the run config overrides them. ext/runner.py --list-weights shows them.</p>
+<svg viewBox="0 0 680 450" role="img"><title>How tag weights work</title>
+<g class="c-teal"><rect x="40" y="40" width="180" height="56" rx="8" stroke-width="0.5"/><text class="th" x="130" y="59" text-anchor="middle" dominant-baseline="central">1. Defaults</text><text class="ts" x="130" y="79" text-anchor="middle" dominant-baseline="central">1 per tag, or feature.yaml</text></g>
+<g class="c-teal"><rect x="460" y="40" width="180" height="56" rx="8" stroke-width="0.5"/><text class="th" x="550" y="59" text-anchor="middle" dominant-baseline="central">2. Run config</text><text class="ts" x="550" y="79" text-anchor="middle" dominant-baseline="central">FEATURE_WEIGHTS=a.b=N</text></g>
+<line x1="220" y1="68" x2="458" y2="68" class="arr" marker-end="url(#arrow)"/>
+<text class="ts" x="340" y="22" text-anchor="middle">the run config overrides the default</text>
+<g class="c-gray"><rect x="190" y="140" width="300" height="56" rx="8" stroke-width="0.5"/><text class="th" x="340" y="159" text-anchor="middle" dominant-baseline="central">Values for this trial</text><text class="ts" x="340" y="179" text-anchor="middle" dominant-baseline="central">saved in features/weights.txt</text></g>
+<path d="M550 96 L550 118 L340 118 L340 138" fill="none" class="arr" marker-end="url(#arrow)"/>
+<g class="c-teal"><rect x="40" y="240" width="280" height="56" rx="8" stroke-width="0.5"/><text class="th" x="180" y="259" text-anchor="middle" dominant-baseline="central">A queries.sql line</text><text class="ts" x="180" y="279" text-anchor="middle" dominant-baseline="central">w=1.2 [ddl] ALTER ...</text></g>
+<g class="c-gray"><rect x="360" y="240" width="280" height="56" rx="8" stroke-width="0.5"/><text class="th" x="500" y="259" text-anchor="middle" dominant-baseline="central">Effective weight</text><text class="ts" x="500" y="279" text-anchor="middle" dominant-baseline="central">1.2 × ddl</text></g>
+<path d="M340 196 L340 218 L500 218 L500 238" fill="none" class="arr" marker-end="url(#arrow)"/>
+<line x1="320" y1="268" x2="358" y2="268" class="arr" marker-end="url(#arrow)"/>
+<g class="c-purple"><rect x="360" y="340" width="280" height="56" rx="8" stroke-width="0.5"/><text class="th" x="500" y="359" text-anchor="middle" dominant-baseline="central">Feeder and workers</text><text class="ts" x="500" y="379" text-anchor="middle" dominant-baseline="central">pick lines by effective weight</text></g>
+<line x1="500" y1="296" x2="500" y2="338" class="arr" marker-end="url(#arrow)"/>
+<g class="c-gray"><rect x="40" y="340" width="280" height="56" rx="8" stroke-width="0.5"/><text class="th" x="180" y="359" text-anchor="middle" dominant-baseline="central">0 turns a line off</text><text class="ts" x="180" y="379" text-anchor="middle" dominant-baseline="central">2 doubles it; checks: ctx.weight()</text></g>
+<text class="ts" x="340" y="430" text-anchor="middle">Teal: written by the author or set in the config. Purple: what runs.</text>
+</svg>
+
+<h2>7. Feed file size</h2>
+<p>pstress picks feed lines at random until the next file replaces it, 2 s later. At 2000 lines it reached about 15% of a file; at 400 lines (FEATURE_FEED_LINES, the default) about half.</p>
+<svg viewBox="0 30 680 410" role="img"><title>Feed file size: 2000 lines versus 400 lines</title><desc>With 2000 lines pstress runs about 15 percent of a file before it is replaced, so about 2 of 13 DDL lines run. With 400 lines it runs about half, so about 8 run, a few twice.</desc>
+<text class="th" x="60" y="62">Before: 2000 lines per file</text><text class="ts" x="620" y="62" text-anchor="end">1 cell ≈ 50 lines</text>
+<rect class="c-gray" x="60" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="74" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="88" y="96" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-gray" x="102" y="96" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="105" y="109" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="116" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="130" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="144" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-coral" x="158" y="96" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect class="c-gray" x="172" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="186" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="200" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="214" y="96" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="217" y="109" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="228" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="242" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="256" y="96" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="259" y="109" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-teal" x="270" y="96" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-gray" x="284" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="298" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="312" y="96" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="315" y="109" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="326" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="340" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="354" y="96" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="357" y="109" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-teal" x="368" y="96" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-gray" x="382" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="396" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="410" y="96" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="413" y="109" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="424" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="438" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="452" y="96" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="455" y="109" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="466" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="480" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-coral" x="494" y="96" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect class="c-gray" x="508" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="522" y="96" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="525" y="109" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="536" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="550" y="96" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-gray" x="564" y="96" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="567" y="109" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="578" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-gray" x="592" y="96" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="595" y="109" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="606" y="96" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<text class="ts" x="60" y="156">pstress runs ~15% before the next file arrives: 2 of ~13 DDL lines run</text>
+<text class="t" x="60" y="182">Coverage 20%, ~38 successful FULLTEXT DDL per trial</text>
+<line x1="60" y1="210" x2="620" y2="210" stroke="var(--b)" stroke-width="0.5"/>
+<text class="th" x="60" y="242">After: 400 lines per file (FEATURE_FEED_LINES)</text><text class="ts" x="620" y="242" text-anchor="end">1 cell ≈ 10 lines</text>
+<rect class="c-teal" x="60" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-coral" x="74" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect class="c-gray" x="88" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="102" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-coral" x="116" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<text class="ts" x="122" y="324" text-anchor="middle">x2</text>
+<rect class="c-gray" x="130" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="144" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-coral" x="158" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect class="c-gray" x="172" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="186" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-gray" x="200" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="203" y="289" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="214" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="228" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-coral" x="242" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect class="c-gray" x="256" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="270" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-coral" x="284" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<text class="ts" x="290" y="324" text-anchor="middle">x2</text>
+<rect class="c-gray" x="298" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="312" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-gray" x="326" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="329" y="289" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="340" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="354" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-coral" x="368" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect class="c-gray" x="382" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="396" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-gray" x="410" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="413" y="289" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="424" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="438" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-coral" x="452" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect class="c-gray" x="466" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="480" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-gray" x="494" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="497" y="289" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="508" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="522" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-coral" x="536" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect class="c-gray" x="550" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="564" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<rect class="c-gray" x="578" y="276" width="12" height="34" rx="2" stroke-width="1.5"/>
+<rect x="581" y="289" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/>
+<rect class="c-gray" x="592" y="276" width="12" height="34" rx="2" stroke-width="0.5" opacity="0.45"/>
+<rect class="c-teal" x="606" y="276" width="12" height="34" rx="2" stroke-width="0.5"/>
+<text class="ts" x="60" y="350">pstress runs ~half the file: ~8 of ~13 DDL lines run, some twice (x2)</text>
+<text class="t" x="60" y="376">Coverage 41%, ~83 successful DDL per trial (before repeat-safe DDL)</text>
+<rect class="c-gray" x="60" y="408" width="12" height="16" rx="2" stroke-width="0.5" opacity="0.45"/><text class="ts" x="80" y="420">not run</text>
+<rect class="c-teal" x="150" y="408" width="12" height="16" rx="2" stroke-width="0.5"/><text class="ts" x="170" y="420">run by pstress</text>
+<rect class="c-gray" x="280" y="408" width="12" height="16" rx="2" stroke-width="1.5"/><rect x="283" y="412" width="6" height="8" rx="1" fill="none" stroke="#D85A30" stroke-width="1"/><text class="ts" x="300" y="420">DDL line, not run</text>
+<rect class="c-coral" x="430" y="408" width="12" height="16" rx="2" stroke-width="1.5"/><text class="ts" x="450" y="420">DDL line, run</text>
+</svg>
+
+<h2>8. Repeat-safe index DDL</h2>
+<p>pstress may run a fed line twice, and the line was filled from a snapshot up to 2 s old. The author writes plain index DDL; the framework adds a try step, and pstress-ps's generic /*fx:try*/ marker lets that step fail without ending the line. It works for any index kind (FULLTEXT, VECTOR, plain) and for CREATE ... INDEX; feature.yaml repeat_safe_ddl: false turns it off.</p>
+<svg viewBox="0 0 680 420" role="img"><title>Repeat-safe index DDL</title><desc>QA writes a plain ADD FULLTEXT INDEX line. The framework fills it and adds a try DROP step. pstress-ps runs the two steps with the try marker, so the line succeeds on its first run and again on a repeat, rebuilding the index.</desc>
+<g class="c-teal"><rect x="40" y="20" width="600" height="56" rx="8" stroke-width="0.5"/><text class="th" x="340" y="39" text-anchor="middle" dominant-baseline="central">What QA writes in queries.sql</text><text class="ts" x="340" y="59" text-anchor="middle" dominant-baseline="central">ALTER TABLE {pstress_table} ADD FULLTEXT INDEX fx_ft1 ({column:text})</text></g>
+<line x1="340" y1="76" x2="340" y2="104" class="arr" marker-end="url(#arrow)"/>
+<g class="c-gray"><rect x="40" y="108" width="600" height="56" rx="8" stroke-width="0.5"/><text class="th" x="340" y="127" text-anchor="middle" dominant-baseline="central">Framework fills it, then makes it repeat-safe</text><text class="ts" x="340" y="147" text-anchor="middle" dominant-baseline="central">/*try*/ DROP INDEX fx_ft1;  ADD FULLTEXT INDEX fx_ft1 (v5)   on tt_3</text></g>
+<line x1="340" y1="164" x2="340" y2="192" class="arr" marker-end="url(#arrow)"/>
+<g class="c-purple"><rect x="40" y="196" width="600" height="56" rx="8" stroke-width="0.5"/><text class="th" x="340" y="215" text-anchor="middle" dominant-baseline="central">the line pstress-ps runs, on one connection</text><text class="ts" x="340" y="235" text-anchor="middle" dominant-baseline="central">DROP INDEX fx_ft1 /*fx:try*/ ADD FULLTEXT INDEX fx_ft1 (v5)</text></g>
+<line x1="300" y1="252" x2="190" y2="282" class="arr" marker-end="url(#arrow)"/>
+<line x1="380" y1="252" x2="490" y2="282" class="arr" marker-end="url(#arrow)"/>
+<g class="c-gray"><rect x="40" y="286" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="185" y="305" text-anchor="middle" dominant-baseline="central">1st run: no fx_ft1 yet</text><text class="ts" x="185" y="325" text-anchor="middle" dominant-baseline="central">DROP fails, ignored · ADD ok</text></g>
+<g class="c-gray"><rect x="350" y="286" width="290" height="56" rx="8" stroke-width="0.5"/><text class="th" x="495" y="305" text-anchor="middle" dominant-baseline="central">Repeat: fx_ft1 already there</text><text class="ts" x="495" y="325" text-anchor="middle" dominant-baseline="central">DROP ok · ADD ok, index rebuilt</text></g>
+<text class="ts" x="340" y="370" text-anchor="middle">A plain DROP INDEX {index:fulltext} works the same way: try ADD (its columns), then DROP.</text>
+<text class="ts" x="340" y="392" text-anchor="middle">The live feed still gives each table one schema change at a time.</text>
+</svg>
+
+
+<h2>9. Repeat-safe index DDL, measured</h2>
+<p>fulltext: before = 400-line feed files; after = repeat-safe DDL, the feed exemption and a lower drop weight (two quiet 3-trial runs each). vector_hnsw: the framework change alone, queries.sql unchanged, A/B with seed 101 and 6 trials per arm.</p>
+<svg viewBox="0 0 680 300" role="img"><title>Repeat-safe index DDL, measured</title><desc>fulltext: successful FULLTEXT DDL statements per trial rose from about 83 to about 270. vector_hnsw: successful index DDL lines per trial rose from 11 to 35 in an A/B test.</desc>
+<text class="th" x="40" y="36">fulltext (feed mode): successful FULLTEXT DDL statements per trial</text>
+<text class="ts" x="40" y="68" dominant-baseline="central">before</text>
+<rect class="c-gray" x="140" y="56" width="135" height="24" rx="4" stroke-width="0.5"/>
+<text class="t" x="285" y="68" dominant-baseline="central">~83</text>
+<text class="ts" x="40" y="100" dominant-baseline="central">repeat-safe</text>
+<rect class="c-teal" x="140" y="88" width="440" height="24" rx="4" stroke-width="0.5"/>
+<text class="t" x="590" y="100" dominant-baseline="central">~270</text>
+<text class="th" x="40" y="160">vector_hnsw (runner mode): successful index DDL lines per trial</text>
+<text class="ts" x="40" y="192" dominant-baseline="central">off</text>
+<rect class="c-gray" x="140" y="180" width="138" height="24" rx="4" stroke-width="0.5"/>
+<text class="t" x="288" y="192" dominant-baseline="central">11 (18%)</text>
+<text class="ts" x="40" y="224" dominant-baseline="central">on (default)</text>
+<rect class="c-teal" x="140" y="212" width="440" height="24" rx="4" stroke-width="0.5"/>
+<text class="t" x="590" y="224" dominant-baseline="central">35 (53%)</text>
+<text class="ts" x="40" y="266">Each pair has its own scale.</text>
+<text class="ts" x="40" y="284">vector_hnsw: pstress 122k vs 123k statements, 0 crashes, 0 unexpected errors.</text>
+</svg>
+
+
+<h2>10. Framework overhead, measured</h2>
+<p>pstress alone, the framework idle (a feature's setup, schema reader and checks, no statements) and the full feature, on the same config and seed. The idle bars show the framework's own cost: not measurable. A full feature adds its statements; vector_hnsw leaves pstress's own throughput as it was, encryption's table rebuilds cost pstress about a quarter.</p>
+<svg viewBox="0 0 680 384" role="img"><title>Framework overhead, measured</title><desc>Statements per 90-second trial. fulltext config: pstress alone 107k, framework idle 110k, full fulltext 62k plus 10.6k fed. Vector and encryption config: alone 89k, vector idle 78k, vector full 86k plus 26k, encryption idle 71k, encryption full 66k plus 33k. Runner CPU per trial at the right.</desc>
+<text class="th" x="40" y="26">fulltext config: 6 threads, seed 101</text><text class="ts" x="640" y="26" text-anchor="end">runner CPU/trial</text>
+<text class="ts" x="40" y="51" dominant-baseline="central">pstress alone</text>
+<rect class="c-gray" x="190" y="40" width="309" height="22" rx="3" stroke-width="0.5"/>
+<text class="t" x="507" y="51" dominant-baseline="central">107k</text>
+<text class="ts" x="40" y="81" dominant-baseline="central">framework idle</text>
+<rect class="c-gray" x="190" y="70" width="317" height="22" rx="3" stroke-width="0.5"/>
+<text class="t" x="515" y="81" dominant-baseline="central">110k</text>
+<text class="ts" x="640" y="81" text-anchor="end" dominant-baseline="central">0.5 s</text>
+<text class="ts" x="40" y="111" dominant-baseline="central">fulltext, full</text>
+<rect class="c-gray" x="190" y="100" width="179" height="22" rx="3" stroke-width="0.5"/>
+<rect class="c-teal" x="369" y="100" width="31" height="22" rx="3" stroke-width="0.5"/>
+<text class="t" x="408" y="111" dominant-baseline="central">62k + 10.6k</text>
+<text class="ts" x="640" y="111" text-anchor="end" dominant-baseline="central">1.2 s</text>
+<text class="th" x="40" y="150">vector / encryption config: 10 threads, encryption on</text>
+<text class="ts" x="40" y="175" dominant-baseline="central">pstress alone</text>
+<rect class="c-gray" x="190" y="164" width="257" height="22" rx="3" stroke-width="0.5"/>
+<text class="t" x="455" y="175" dominant-baseline="central">89k</text>
+<text class="ts" x="40" y="205" dominant-baseline="central">vector, idle</text>
+<rect class="c-gray" x="190" y="194" width="225" height="22" rx="3" stroke-width="0.5"/>
+<text class="t" x="423" y="205" dominant-baseline="central">78k</text>
+<text class="ts" x="640" y="205" text-anchor="end" dominant-baseline="central">0.3 s</text>
+<text class="ts" x="40" y="235" dominant-baseline="central">vector, full</text>
+<rect class="c-gray" x="190" y="224" width="248" height="22" rx="3" stroke-width="0.5"/>
+<rect class="c-teal" x="438" y="224" width="75" height="22" rx="3" stroke-width="0.5"/>
+<text class="t" x="521" y="235" dominant-baseline="central">86k + 26k</text>
+<text class="ts" x="640" y="235" text-anchor="end" dominant-baseline="central">16.7 s</text>
+<text class="ts" x="40" y="265" dominant-baseline="central">encryption, idle</text>
+<rect class="c-gray" x="190" y="254" width="205" height="22" rx="3" stroke-width="0.5"/>
+<text class="t" x="403" y="265" dominant-baseline="central">71k</text>
+<text class="ts" x="640" y="265" text-anchor="end" dominant-baseline="central">0.3 s</text>
+<text class="ts" x="40" y="295" dominant-baseline="central">encryption, full</text>
+<rect class="c-gray" x="190" y="284" width="190" height="22" rx="3" stroke-width="0.5"/>
+<rect class="c-teal" x="380" y="284" width="95" height="22" rx="3" stroke-width="0.5"/>
+<text class="t" x="484" y="295" dominant-baseline="central">66k + 33k</text>
+<text class="ts" x="640" y="295" text-anchor="end" dominant-baseline="central">7.1 s</text>
+<rect class="c-gray" x="40" y="326" width="14" height="12" rx="2" stroke-width="0.5"/><text class="ts" x="60" y="336">pstress's own statements</text>
+<rect class="c-teal" x="220" y="326" width="14" height="12" rx="2" stroke-width="0.5"/><text class="ts" x="240" y="336">feature statements (fed or runner)</text>
+<text class="ts" x="40" y="366">Statements per 90 s trial, 6 trials per bar. Idle vs alone is within trial-to-trial variation (alone 67k-129k).</text>
+</svg>
+
+<h2>11. Vector testing: three setups</h2>
+<p>Gray is what C++ pstress does, teal what the framework adds. Option 1 keeps C++ making the tables, rows and index changes, and adds the framework's searches and checks on them: the HNSW index loses rows on C++'s varied tables too, at every M up to the default (25).</p>
+<svg viewBox="0 0 680 350" role="img"><title>Vector testing: three setups compared</title><desc>C++ alone makes varied vector tables and searches them but has no checks, so wrong answers go unseen. Option 1 keeps C++ making the tables and adds the framework's fed searches and three HNSW checks on them: 26 wrong answers in 6 of 6 trials. Arm A runs the framework on its own five tables: 16k searches per trial and 12 wrong answers in 5 of 6 trials. No crashes in any arm.</desc>
+<text class="th" x="130" y="28" text-anchor="middle">C++ alone</text>
+<text class="ts" x="130" y="46" text-anchor="middle">--vector-prob 50</text>
+<g class="c-gray"><rect x="35" y="60" width="190" height="48" rx="8" stroke-width="0.5"/><text class="th" x="130" y="80" text-anchor="middle" dominant-baseline="central">C++ makes tt_N_v</text><text class="ts" x="130" y="97" text-anchor="middle" dominant-baseline="central">encryption, compression, ...</text></g>
+<g class="c-gray"><rect x="35" y="120" width="190" height="48" rx="8" stroke-width="0.5"/><text class="th" x="130" y="140" text-anchor="middle" dominant-baseline="central">C++ searches</text><text class="ts" x="130" y="157" text-anchor="middle" dominant-baseline="central">4.9k ok per trial</text></g>
+<g class="c-gray"><rect x="35" y="180" width="190" height="48" rx="8" stroke-width="0.5"/><text class="th" x="130" y="200" text-anchor="middle" dominant-baseline="central">No checks</text><text class="ts" x="130" y="217" text-anchor="middle" dominant-baseline="central">wrong answers go unseen</text></g>
+<text class="th" x="340" y="28" text-anchor="middle">Option 1</text>
+<text class="ts" x="340" y="46" text-anchor="middle">C++ vectors + vector_pstress</text>
+<g class="c-gray"><rect x="245" y="60" width="190" height="48" rx="8" stroke-width="0.5"/><text class="th" x="340" y="80" text-anchor="middle" dominant-baseline="central">C++ makes tt_N_v</text><text class="ts" x="340" y="97" text-anchor="middle" dominant-baseline="central">the same variety</text></g>
+<g class="c-teal"><rect x="245" y="120" width="190" height="48" rx="8" stroke-width="0.5"/><text class="th" x="340" y="140" text-anchor="middle" dominant-baseline="central">C++ + fed searches</text><text class="ts" x="340" y="157" text-anchor="middle" dominant-baseline="central">7.0k + 9.3k ok per trial</text></g>
+<g class="c-teal"><rect x="245" y="180" width="190" height="48" rx="8" stroke-width="0.5"/><text class="th" x="340" y="200" text-anchor="middle" dominant-baseline="central">3 HNSW checks</text><text class="ts" x="340" y="217" text-anchor="middle" dominant-baseline="central">on pstress's tables</text></g>
+<text class="th" x="550" y="28" text-anchor="middle">Arm A</text>
+<text class="ts" x="550" y="46" text-anchor="middle">vector_hnsw, C++ --no-vector</text>
+<g class="c-teal"><rect x="455" y="60" width="190" height="48" rx="8" stroke-width="0.5"/><text class="th" x="550" y="80" text-anchor="middle" dominant-baseline="central">Framework's fx_vec</text><text class="ts" x="550" y="97" text-anchor="middle" dominant-baseline="central">5 tables, chosen edge cases</text></g>
+<g class="c-teal"><rect x="455" y="120" width="190" height="48" rx="8" stroke-width="0.5"/><text class="th" x="550" y="140" text-anchor="middle" dominant-baseline="central">Framework searches</text><text class="ts" x="550" y="157" text-anchor="middle" dominant-baseline="central">16.0k ok per trial</text></g>
+<g class="c-teal"><rect x="455" y="180" width="190" height="48" rx="8" stroke-width="0.5"/><text class="th" x="550" y="200" text-anchor="middle" dominant-baseline="central">3 HNSW checks</text><text class="ts" x="550" y="217" text-anchor="middle" dominant-baseline="central">on its own tables</text></g>
+<text class="th" x="35" y="262">Wrong answers found by the checks, 6 trials each</text>
+<text class="ts" x="45" y="290" dominant-baseline="central">none: cannot detect</text>
+<rect class="c-coral" x="245" y="278" width="190" height="24" rx="4" stroke-width="0.5"/>
+<text class="t" x="255" y="290" dominant-baseline="central">26</text>
+<text class="ts" x="245" y="320">in 6 of 6 trials</text>
+<rect class="c-coral" x="455" y="278" width="88" height="24" rx="4" stroke-width="0.5"/>
+<text class="t" x="551" y="290" dominant-baseline="central">12</text>
+<text class="ts" x="455" y="320">in 5 of 6 trials</text>
+<text class="ts" x="35" y="342">Per 90 s trial, seed 101, 10 connections in every arm. No crashes in any arm.</text>
+</svg>
+
+<h2>12. Debugging a failed check</h2>
+<p>Every failed check gets a repro file without anyone writing one. Most reproduce from a snapshot of the table; the rest from a replay of the trial's history. The timeline shows what happened before the failure.</p>
+<svg viewBox="0 0 680 430" role="img"><title>Debugging a failed check</title><desc>A failed check writes a snapshot repro (tier 1): the table, its rows and the failing query, verified in 3 loads. 25 of 34 reproduced; --shrink makes them small, e.g. 80 rows and 7 columns down to 8 rows and 2 columns. The other 9 go to tier 2, a history replay from the trial's start data and logs with the original threads and timing; with exact timestamps it reproduced 1 of 1. The timeline merges every log into one list to show what happened before the failure.</desc>
+<g class="c-coral-box"><rect x="250" y="16" width="180" height="40" rx="8" stroke-width="0.5" class="c-coral"/><text class="th" x="340" y="36" text-anchor="middle" dominant-baseline="central">A check fails</text></g>
+<line class="arr" x1="340" y1="56" x2="340" y2="78" marker-end="url(#arrow)"/>
+<g class="c-teal"><rect x="160" y="80" width="360" height="56" rx="8" stroke-width="0.5"/><text class="th" x="340" y="100" text-anchor="middle" dominant-baseline="central">Tier 1: snapshot repro (automatic)</text><text class="ts" x="340" y="120" text-anchor="middle" dominant-baseline="central">the table, its rows, the failing query; verified in 3 loads</text></g>
+<line class="arr" x1="260" y1="136" x2="170" y2="174" marker-end="url(#arrow)"/>
+<line class="arr" x1="420" y1="136" x2="520" y2="174" marker-end="url(#arrow)"/>
+<text class="ts" x="150" y="158" text-anchor="end">reproduces: 25 of 34</text>
+<text class="ts" x="530" y="158">does not: 9 of 34</text>
+<g class="c-teal"><rect x="40" y="176" width="260" height="56" rx="8" stroke-width="0.5"/><text class="th" x="170" y="196" text-anchor="middle" dominant-baseline="central">--shrink</text><text class="ts" x="170" y="216" text-anchor="middle" dominant-baseline="central">80 rows, 7 columns to 8 rows, 2 columns</text></g>
+<g class="c-teal"><rect x="380" y="176" width="280" height="56" rx="8" stroke-width="0.5"/><text class="th" x="520" y="196" text-anchor="middle" dominant-baseline="central">Tier 2: history replay</text><text class="ts" x="520" y="216" text-anchor="middle" dominant-baseline="central">start data + logs, original threads and timing</text></g>
+<line class="arr" x1="170" y1="232" x2="170" y2="254" marker-end="url(#arrow)"/>
+<line class="arr" x1="520" y1="232" x2="520" y2="254" marker-end="url(#arrow)"/>
+<g class="c-gray"><rect x="40" y="256" width="260" height="40" rx="8" stroke-width="0.5"/><text class="th" x="170" y="276" text-anchor="middle" dominant-baseline="central">a small .sql file for the ticket</text></g>
+<g class="c-gray"><rect x="380" y="256" width="280" height="40" rx="8" stroke-width="0.5"/><text class="th" x="520" y="276" text-anchor="middle" dominant-baseline="central">reproduced 3 of 3 attempts</text></g>
+<g class="c-gray"><rect x="40" y="326" width="260" height="56" rx="8" stroke-width="0.5"/><text class="th" x="170" y="346" text-anchor="middle" dominant-baseline="central">Trial logs, exact to the µs</text><text class="ts" x="170" y="366" text-anchor="middle" dominant-baseline="central">pstress threads, runner, checks, FAILED</text></g>
+<g class="c-purple"><rect x="380" y="326" width="280" height="56" rx="8" stroke-width="0.5"/><text class="th" x="520" y="346" text-anchor="middle" dominant-baseline="central">timeline</text><text class="ts" x="520" y="366" text-anchor="middle" dominant-baseline="central">every log in one list: what happened before</text></g>
+<line class="arr" x1="300" y1="354" x2="378" y2="354" marker-end="url(#arrow)"/>
+<text class="ts" x="40" y="414">Tier 2 and the timeline read the same logs. C++: start time in each thread log, thread-safe log time.</text>
+</svg>
+
+<h2>13. Live feed: lines asked for when they run</h2>
+<p>With the file feed the framework writes lines ahead of time and learns what happened from pstress's logs afterwards. With the live feed (pstress-ps <code>--grammar-socket</code>) each pstress thread asks for its next line when it needs one and reports how it ended.</p>
+<svg viewBox="0 0 680 340" role="img"><title>File feed versus live feed</title><desc>File feed: the framework fills 400 lines into feed.sql every 2 seconds, a pstress thread later picks one and runs it, and the framework reads pstress's logs afterwards; lines can be about 3 seconds old. Live feed: a pstress thread asks the framework for its next line when it needs one, the framework fills it at that moment, and the thread reports each step's error code back.</desc>
+<text class="th" x="40" y="28">File feed (FEATURE_FEED=file)</text>
+<g class="c-teal"><rect x="40" y="42" width="130" height="56" rx="8" stroke-width="0.5"/><text class="th" x="105" y="61" text-anchor="middle" dominant-baseline="central">Framework</text><text class="ts" x="105" y="80" text-anchor="middle" dominant-baseline="central">fills 400 lines</text></g>
+<g class="c-gray"><rect x="190" y="42" width="150" height="56" rx="8" stroke-width="0.5"/><text class="th" x="265" y="61" text-anchor="middle" dominant-baseline="central">feed.sql file</text><text class="ts" x="265" y="80" text-anchor="middle" dominant-baseline="central">replaced every 2 s</text></g>
+<g class="c-gray"><rect x="360" y="42" width="130" height="56" rx="8" stroke-width="0.5"/><text class="th" x="425" y="61" text-anchor="middle" dominant-baseline="central">pstress thread</text><text class="ts" x="425" y="80" text-anchor="middle" dominant-baseline="central">picks a line later</text></g>
+<g class="c-gray"><rect x="510" y="42" width="110" height="56" rx="8" stroke-width="0.5"/><text class="th" x="565" y="70" text-anchor="middle" dominant-baseline="central">MySQL</text></g>
+<line class="arr" x1="170" y1="70" x2="188" y2="70" marker-end="url(#arrow)"/>
+<line class="arr" x1="340" y1="70" x2="358" y2="70" marker-end="url(#arrow)"/>
+<line class="arr" x1="490" y1="70" x2="508" y2="70" marker-end="url(#arrow)"/>
+<path class="arr" d="M425 98 L425 118 L105 118 L105 100" fill="none" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+<text class="ts" x="265" y="136" text-anchor="middle">framework reads pstress's logs afterwards</text>
+<text class="ts" x="40" y="162">Lines may be ~3 s old when they run: 7.7 stale-index errors per 100 fed</text>
+<text class="th" x="40" y="204">Live feed (default)</text>
+<g class="c-teal"><rect x="40" y="218" width="130" height="56" rx="8" stroke-width="0.5"/><text class="th" x="105" y="237" text-anchor="middle" dominant-baseline="central">Framework</text><text class="ts" x="105" y="256" text-anchor="middle" dominant-baseline="central">fills a line now</text></g>
+<g class="c-gray"><rect x="360" y="218" width="130" height="56" rx="8" stroke-width="0.5"/><text class="th" x="425" y="237" text-anchor="middle" dominant-baseline="central">pstress thread</text><text class="ts" x="425" y="256" text-anchor="middle" dominant-baseline="central">asks when needed</text></g>
+<g class="c-gray"><rect x="510" y="218" width="110" height="56" rx="8" stroke-width="0.5"/><text class="th" x="565" y="246" text-anchor="middle" dominant-baseline="central">MySQL</text></g>
+<line class="arr" x1="358" y1="232" x2="172" y2="232" marker-end="url(#arrow)"/>
+<line class="arr" x1="172" y1="260" x2="358" y2="260" marker-end="url(#arrow)"/>
+<line class="arr" x1="490" y1="246" x2="508" y2="246" marker-end="url(#arrow)"/>
+<text class="ts" x="265" y="224" text-anchor="middle">NEXT, then DONE + codes</text>
+<text class="ts" x="265" y="290" text-anchor="middle">the line, filled now</text>
+<text class="ts" x="40" y="322">Filled when it runs: 3.6 stale-index errors per 100, no file, no log reading</text>
+</svg>
+</body>
+</html>

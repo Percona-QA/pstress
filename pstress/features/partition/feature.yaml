@@ -1,0 +1,42 @@
+description: "EXPERIMENT: partitioning correctness: rows must sit in the partition their bounds say, pruned queries must match unpruned ones, under partition DDL pstress's C++ does not run (REORGANIZE split/merge, EXCHANGE, COLUMNS partitioning, subpartitions)"
+
+# pstress's partitioned tables (tt_N_p) are RANGE/LIST/HASH/KEY on one INT
+# column, ip_col; it has no COLUMNS partitioning, subpartitions or EXCHANGE.
+# The [pstress] lines only read them (pstress owns their rows and partitions),
+# and the checks judge them too. Own tables, for what pstress does not do:
+#   fx_part1: RANGE (k), p0..p3 and pmax; REORGANIZE splits and merges ranges
+#   fx_part2: LIST COLUMNS (s), colour words; partitions added and dropped
+#   fx_part3: RANGE COLUMNS (d), months, SUBPARTITION BY HASH (id)
+#   fx_part4: HASH (k), partitions added and coalesced
+#   fx_partx: not partitioned, fx_part1's columns: EXCHANGE PARTITION target
+table_prefix: fx_part
+pstress_tables: true
+max_rows: 3000
+
+weights:
+  rows:   {default: 1, help: "INSERT/UPDATE/DELETE, including UPDATEs that move a row to another partition"}
+  search: {default: 1, help: "SELECTs the optimizer can prune, and explicit PARTITION (...) selection"}
+  pstress: {default: 1, help: "reads of pstress's partitioned tables (tt_N_p) in pstress's transactions"}
+  ddl:    {default: 1, help: "REORGANIZE (split, merge), ADD/DROP/COALESCE/TRUNCATE/EXCHANGE/REBUILD PARTITION"}
+
+setup:
+  - CREATE TABLE IF NOT EXISTS fx_part1 (id BIGINT UNSIGNED AUTO_INCREMENT, k INT NOT NULL, s VARCHAR(10), d DATE, v INT, PRIMARY KEY (id, k), KEY kv (k, v)) PARTITION BY RANGE (k) (PARTITION p0 VALUES LESS THAN (1000), PARTITION p1 VALUES LESS THAN (2000), PARTITION p2 VALUES LESS THAN (3000), PARTITION p3 VALUES LESS THAN (4000), PARTITION pmax VALUES LESS THAN MAXVALUE)
+  - CREATE TABLE IF NOT EXISTS fx_part2 (id BIGINT UNSIGNED AUTO_INCREMENT, k INT NOT NULL, s VARCHAR(10) NOT NULL, d DATE, v INT, PRIMARY KEY (id, s), KEY sv (s, v)) PARTITION BY LIST COLUMNS (s) (PARTITION pa VALUES IN ('red', 'blue'), PARTITION pb VALUES IN ('green'), PARTITION pc VALUES IN ('black', 'white', 'grey'))
+  - CREATE TABLE IF NOT EXISTS fx_part3 (id BIGINT UNSIGNED AUTO_INCREMENT, k INT NOT NULL, s VARCHAR(10), d DATE NOT NULL, v INT, PRIMARY KEY (id, d), KEY dv (d, v)) PARTITION BY RANGE COLUMNS (d) SUBPARTITION BY HASH (id) SUBPARTITIONS 2 (PARTITION p202401 VALUES LESS THAN ('2024-02-01'), PARTITION p202402 VALUES LESS THAN ('2024-03-01'), PARTITION p202403 VALUES LESS THAN ('2024-04-01'), PARTITION p202404 VALUES LESS THAN ('2024-05-01'), PARTITION pmax VALUES LESS THAN (MAXVALUE))
+  - CREATE TABLE IF NOT EXISTS fx_part4 (id BIGINT UNSIGNED AUTO_INCREMENT, k INT NOT NULL, s VARCHAR(10), d DATE, v INT, PRIMARY KEY (id, k), KEY kv (k, v)) PARTITION BY HASH (k) PARTITIONS 4
+  - CREATE TABLE IF NOT EXISTS fx_partx (id BIGINT UNSIGNED AUTO_INCREMENT, k INT NOT NULL, s VARCHAR(10), d DATE, v INT, PRIMARY KEY (id, k), KEY kv (k, v))
+
+# Start empty; add codes only once we know why they happen.
+# All seen in the first run (982969), each by design:
+expected_errors:
+  1526: "no partition for the value: pink/orange before an ADD PARTITION lists them in fx_part2, or k above fx_part1's top after pmax was dropped"
+  1735: "PARTITION (pN) names a partition a concurrent REORGANIZE/DROP removed since the schema was read"
+  1737: "EXCHANGE PARTITION: fx_partx holds a row outside the partition's range (WITH VALIDATION refuses it)"
+  1062: "UPDATE ... SET k WHERE id = N: after an EXCHANGE, fx_part1 can hold two rows with id N (fx_partx's ids), and both get the same (id, k)"
+  1495: "LIST: ADD PARTITION lists a value already listed (the lists changed since the schema was read)"
+  1481: "RANGE: ADD PARTITION above a MAXVALUE partition (range_add does this on purpose, 3 times in 10)"
+  1507: "DROP/REORGANIZE names a partition a concurrent DDL already removed"
+  1508: "DROP or COALESCE would remove the last partition"
+  1493: "RANGE: the new bound is not above the last one (the ranges changed since the schema was read)"
+  1516: "REORGANIZE names more partitions than the table has now (a concurrent REORGANIZE/DROP merged or removed one); seen with DDL weight 5 (run 380096)"
+  1519: "REORGANIZE names partitions that are no longer next to each other (a concurrent split put one between them); seen with DDL weight 5 (run 380096)"
