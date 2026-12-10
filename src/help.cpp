@@ -875,6 +875,15 @@ void add_options() {
       "from 0. Must be 0 (default: every thread picks as usual) or "
       "1 to --threads - 1";
   opt->setInt(0);
+
+  /* grammar threads that sometimes run a usual pick inside a transaction */
+  opt = newOption(Option::INT, Option::GRAMMAR_MIX, "grammar-mix");
+  opt->help =
+      "With --grammar-threads: the chance (out of 100) that a grammar "
+      "thread, while inside a transaction (--trx-prob-k), does a usual pick "
+      "instead of a grammar line, so the transaction holds both. Outside a "
+      "transaction it still runs only grammar lines. 0 (default) to 100";
+  opt->setInt(0);
 }
 
 Option::~Option() {}

@@ -124,6 +124,12 @@ int Node::startWork() {
                   << " threads, exiting" << std::endl;
       exit(EXIT_FAILURE);
     }
+    auto grammar_mix = options->at(Option::GRAMMAR_MIX)->getInt();
+    if (grammar_mix < 0 || grammar_mix > 100) {
+      std::cerr << "--grammar-mix " << grammar_mix
+                << " must be between 0 and 100" << std::endl;
+      exit(EXIT_FAILURE);
+    }
   }
   workers.resize(myParams.threads);
 

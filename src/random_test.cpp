@@ -5035,8 +5035,14 @@ bool Thd1::run_some_query() {
   if (thread_id < options->at(Option::GRAMMAR_THREADS)->getInt())
     thread_log << "grammar-threads: thread " << thread_id
                << " runs only grammar lines (a usual pick only after a turn "
-                  "with nothing to run)"
-               << std::endl;
+                  "with nothing to run"
+               << (options->at(Option::GRAMMAR_MIX)->getInt() > 0
+                       ? ", or inside a transaction with --grammar-mix " +
+                             std::to_string(
+                                 options->at(Option::GRAMMAR_MIX)->getInt()) +
+                             "%"
+                       : std::string())
+               << ")" << std::endl;
 
   /* keep disabled vector tables in saved metadata, but never select them
    * for generic DML/DDL or grammar SQL */
@@ -5102,8 +5108,14 @@ bool Thd1::run_some_query() {
      * except right after a turn where there was nothing to run */
     static const int grammar_threads =
         options->at(Option::GRAMMAR_THREADS)->getInt();
+    /* --grammar-mix: inside a transaction, now and then a usual pick, so
+     * the transaction mixes grammar lines and pstress's own work (no random
+     * number is drawn when the option is 0: same sequence as before) */
+    static const int grammar_mix = options->at(Option::GRAMMAR_MIX)->getInt();
+    bool mix_turn = thread_id < grammar_threads && grammar_mix > 0 &&
+                    trx_left > 0 && rand_int(100, 1) <= grammar_mix;
     Option::Opt option;
-    if (thread_id < grammar_threads && !grammar_idle) {
+    if (thread_id < grammar_threads && !grammar_idle && !mix_turn) {
       option = Option::GRAMMAR_SQL;
     } else {
       grammar_idle = false;
