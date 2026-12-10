@@ -1,0 +1,38 @@
+description: InnoDB table and tablespace encryption with component_keyring_file, under concurrent DML
+
+# needs an active keyring component (pstress-run loads component_keyring_file
+# when the config has ENCRYPTION_RUN=1 and COMPONENT_KEYRING_FILE=1)
+requires: [keyring]
+
+table_prefix: fx_enc
+
+# the check pstress_flag_matches_tablespace reads pstress's tables (tt_N);
+# only [heavy] lines use them (OPTIMIZE and scans)
+pstress_tables: true
+
+# keep tables small: every ENCRYPTION= change rebuilds the table (ALGORITHM=COPY)
+max_rows: 2000
+
+# [heavy] lines (end of queries.sql) are off unless a run turns them on:
+# FEATURE_WEIGHTS=encryption.heavy=1
+weights:
+  heavy: {default: 0, help: "bulk and range writes, full scans, OPTIMIZE and scans of pstress's tables: many pages encrypted or decrypted at once; for load tests"}
+
+# tables and the general tablespace survive between trials
+setup:
+  - CREATE TABLE IF NOT EXISTS fx_enc1 (id INT AUTO_INCREMENT PRIMARY KEY, c VARCHAR(200), n INT, KEY kn (n)) ENCRYPTION='Y'
+  - CREATE TABLE IF NOT EXISTS fx_enc2 (id INT AUTO_INCREMENT PRIMARY KEY, c VARCHAR(200), n INT, KEY kn (n)) ENCRYPTION='N'
+  - CREATE TABLE IF NOT EXISTS fx_enc3 (id INT AUTO_INCREMENT PRIMARY KEY, c VARCHAR(200), n INT, KEY kn (n)) ENCRYPTION='Y' COMPRESSION='zlib'
+  - CREATE TABLESPACE fx_enc_ts ADD DATAFILE 'fx_enc_ts.ibd' ENCRYPTION='Y'
+
+expected_errors:
+  1146: table dropped by another thread
+  1213: deadlock
+  1205: lock wait timeout
+  1412: a table rebuild finished between a check's START TRANSACTION and its first read
+  1813: the general tablespace already exists (setup, later trials)
+  1846: ENCRYPTION= cannot use ALGORITHM=INPLACE
+  3825: an unencrypted table cannot move into an encrypted general tablespace (or the reverse)
+  1478: a page-compressed table cannot move into a general tablespace (no COMPRESSION there)
+  1031: the same, reported for the temporary #sql table of the rebuild
+  3805: ROTATE BINLOG MASTER KEY while another line has switched binlog_encryption off ([keys] line vs [log_switch] lines)
