@@ -11,6 +11,11 @@
 #include <sstream>
 #include <string>
 #include <libgen.h>
+#include <chrono>
+#include <sys/stat.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 #define CR_SERVER_GONE_ERROR 2006
 #define CR_SERVER_LOST 2013
@@ -52,6 +57,12 @@ static bool g_vector_probe_failed = false;
 std::mutex ddl_logs_write;
 static std::chrono::system_clock::time_point start_time =
     std::chrono::system_clock::now();
+
+long long log_start_time_us() {
+  return std::chrono::duration_cast<std::chrono::microseconds>(
+             start_time.time_since_epoch())
+      .count();
+}
 
 std::atomic<int> table_started(0);
 std::atomic<size_t> check_failures(0);
@@ -2692,7 +2703,11 @@ bool execute_sql(const std::string &sql, Thd1 *thd) {
     auto in_time_t = std::chrono::system_clock::to_time_t(begin);
 
     std::stringstream ss;
-    ss << std::put_time(std::localtime(&in_time_t), "%Y-%m-%dT%X");
+    /* localtime_r: std::localtime() shares one buffer between threads, so a
+     * concurrent call could leave another thread's time in this one */
+    std::tm local_tm;
+    localtime_r(&in_time_t, &local_tm);
+    ss << std::put_time(&local_tm, "%Y-%m-%dT%X");
 
     thd->thread_log << ss.str() << " " << te_start.count() << "=>"
                     << te_query.count() << "ms ";
@@ -3778,15 +3793,18 @@ void alter_tablespace_rename(Thd1 *thd) {
   }
 }
 
+/* path of --grammar-file; the default grammar.sql lives next to the binary */
+static std::string grammar_file_path() {
+  auto grammar_file = opt_string(GRAMMAR_FILE);
+  if (grammar_file == "grammar.sql")
+    return std::string(binary_fullpath) + "/" + std::string(grammar_file);
+  return grammar_file;
+}
+
 /* load special sql from a file */
 static std::vector<std::string> load_grammar_sql_from() {
   std::vector<std::string> array;
-  auto grammar_file = opt_string(GRAMMAR_FILE);
-  std::string sql, file;
-  if (grammar_file == "grammar.sql")
-    file = std::string(binary_fullpath) + "/" + std::string(grammar_file);
-  else
-    file = grammar_file;
+  std::string sql, file = grammar_file_path();
 
   std::ifstream myfile(file);
   if (myfile.is_open()) {
@@ -3802,14 +3820,135 @@ static std::vector<std::string> load_grammar_sql_from() {
   return array;
 }
 
+/* The grammar statements. Without --grammar-file-reload the file is read once
+ * and must exist, as before. With --grammar-file-reload N the file is checked
+ * every N seconds and read again when its modification time changed, so an
+ * outside program (the pstress feature runner) can keep feeding statements
+ * during a run. The list is replaced as a whole: a thread keeps the list it
+ * took. A missing, empty or unreadable file never stops the run in this mode;
+ * the previous list is kept (an empty list until the first good read). */
+static std::shared_ptr<const std::vector<std::string>> grammar_lines() {
+  static std::mutex lock;
+  static std::shared_ptr<const std::vector<std::string>> lines;
+  static std::chrono::steady_clock::time_point next_check;
+  static struct timespec loaded_mtime {};
+  const int reload = options->at(Option::GRAMMAR_FILE_RELOAD)->getInt();
+
+  std::lock_guard<std::mutex> guard(lock);
+  if (reload <= 0) {
+    if (!lines)
+      lines = std::make_shared<const std::vector<std::string>>(
+          load_grammar_sql_from());
+    return lines;
+  }
+  if (!lines)
+    lines = std::make_shared<const std::vector<std::string>>();
+  auto now = std::chrono::steady_clock::now();
+  if (now < next_check)
+    return lines;
+  next_check = now + std::chrono::seconds(reload);
+
+  struct stat st;
+  if (stat(grammar_file_path().c_str(), &st) != 0)
+    return lines;
+  if (st.st_mtim.tv_sec == loaded_mtime.tv_sec &&
+      st.st_mtim.tv_nsec == loaded_mtime.tv_nsec)
+    return lines;
+  try {
+    auto fresh = load_grammar_sql_from();
+    loaded_mtime = st.st_mtim;
+    if (!fresh.empty())
+      lines = std::make_shared<const std::vector<std::string>>(std::move(fresh));
+  } catch (const std::exception &) {
+    /* keep the previous list; try again at the next check */
+  }
+  return lines;
+}
+
 /* return preformatted sql */
+/* --grammar-socket: each thread asks another program for its next grammar
+ * line when it needs one, and reports how the line's steps ended */
+static thread_local int live_fd = -1;
+static thread_local std::string live_buf;
+static thread_local std::chrono::steady_clock::time_point live_retry;
+
+static void live_close() {
+  if (live_fd >= 0)
+    ::close(live_fd);
+  live_fd = -1;
+  live_buf.clear();
+  live_retry = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+}
+
+static bool live_send(const std::string &text) {
+  size_t off = 0;
+  while (off < text.size()) {
+    auto n = ::send(live_fd, text.data() + off, text.size() - off, MSG_NOSIGNAL);
+    if (n <= 0)
+      return false;
+    off += n;
+  }
+  return true;
+}
+
+static bool live_read_line(std::string &line) {
+  while (true) {
+    auto nl = live_buf.find('\n');
+    if (nl != std::string::npos) {
+      line = live_buf.substr(0, nl);
+      live_buf.erase(0, nl + 1);
+      return true;
+    }
+    char chunk[65536];
+    auto n = ::recv(live_fd, chunk, sizeof(chunk), 0);
+    if (n <= 0)
+      return false;
+    live_buf.append(chunk, n);
+  }
+}
+
+/* the thread's next line from the socket; false: nothing to run now */
+static bool live_next_line(Thd1 *thd, const std::string &path,
+                           std::string &sql) {
+  if (live_fd < 0) {
+    if (std::chrono::steady_clock::now() < live_retry)
+      return false;
+    live_fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    struct sockaddr_un addr {};
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+    if (live_fd < 0 ||
+        ::connect(live_fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+      live_close();
+      return false;
+    }
+  }
+  if (!live_send("NEXT " + std::to_string(thd->thread_id) + "\n") ||
+      !live_read_line(sql)) {
+    live_close();
+    return false;
+  }
+  return !sql.empty();
+}
+
+/* --grammar-threads: the grammar action had nothing to run on
+ * this thread's last turn, so its next turn is a usual pick */
+static thread_local bool grammar_idle = false;
+
 static void grammar_sql(std::vector<Table *> *all_tables, Thd1 *thd) {
 
-  static std::vector<std::string> all_sql = load_grammar_sql_from();
-  enum sql_col_types { INT, VARCHAR };
-
-  if (all_sql.size() == 0)
+  static const std::string live_path = opt_string(GRAMMAR_SOCKET);
+  std::shared_ptr<const std::vector<std::string>> all_sql_ptr;
+  std::string live_sql;
+  grammar_idle = true;
+  if (live_path.empty()) {
+    all_sql_ptr = grammar_lines();
+    if (all_sql_ptr->size() == 0)
+      return;
+  } else if (!live_next_line(thd, live_path, live_sql))
     return;
+  grammar_idle = false;
+  enum sql_col_types { INT, VARCHAR };
 
   struct table {
     table(std::string n, std::vector<std::string> i, std::vector<std::string> v)
@@ -3819,7 +3958,9 @@ static void grammar_sql(std::vector<Table *> *all_tables, Thd1 *thd) {
     std::vector<std::string> varchar_col;
   };
 
-  auto sql = all_sql[rand_int(all_sql.size() - 1)];
+  auto sql = live_path.empty()
+                 ? (*all_sql_ptr)[rand_int(all_sql_ptr->size() - 1)]
+                 : live_sql;
 
   /* parse SQL in table */
   std::vector<std::vector<int>> sql_tables;
@@ -3926,7 +4067,43 @@ static void grammar_sql(std::vector<Table *> *all_tables, Thd1 *thd) {
                                table.name + " " + table_name + "");
     }
 
-    execute_sql(sql, thd);
+    // A line may hold several steps separated by markers. They run in order
+    // on this thread's connection, so session state (user variables, prepared
+    // statements, the open transaction) carries from one step to the next.
+    // After the step marker a failed step ends the line; after the try marker
+    // the line goes on (DROP INDEX x <try> ADD INDEX x works whether or not x
+    // exists yet).
+    static const std::string step_marker = "/*fx:step*/";
+    static const std::string try_marker = "/*fx:try*/";
+    size_t from = 0;
+    std::string done = "DONE " + std::to_string(thd->thread_id);
+    while (true) {
+      size_t at_step = sql.find(step_marker, from);
+      size_t at_try = sql.find(try_marker, from);
+      size_t at = std::min(at_step, at_try);
+      bool may_fail = at != std::string::npos && at == at_try;
+      auto step = sql.substr(from, at == std::string::npos ? std::string::npos
+                                                           : at - from);
+      auto first = step.find_first_not_of(" \t");
+      auto last = step.find_last_not_of(" \t");
+      bool ok = true;
+      if (first != std::string::npos) {
+        auto began = std::chrono::steady_clock::now();
+        ok = execute_sql(step.substr(first, last - first + 1), thd);
+        auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                      std::chrono::steady_clock::now() - began)
+                      .count();
+        done += " " + std::to_string(ok ? 0 : mysql_errno(thd->conn)) + ":" +
+                std::to_string(us);
+      }
+      if (!ok && !may_fail)
+        break;
+      if (at == std::string::npos)
+        break;
+      from = at + (may_fail ? try_marker.size() : step_marker.size());
+    }
+    if (!live_path.empty() && !live_send(done + "\n"))
+      live_close();
   } else
     std::cout << "NOT ABLE TO FIND any SQL in special SQL" << std::endl;
 }
@@ -4854,6 +5031,18 @@ bool Thd1::run_some_query() {
   /* set seed for current thread */
   rng = std::mt19937(set_seed(this));
   thread_log << " value of rand_int(100) " << rand_int(100) << std::endl;
+  /* --grammar-threads: say in the log what this thread does */
+  if (thread_id < options->at(Option::GRAMMAR_THREADS)->getInt())
+    thread_log << "grammar-threads: thread " << thread_id
+               << " runs only grammar lines (a usual pick only after a turn "
+                  "with nothing to run"
+               << (options->at(Option::GRAMMAR_MIX)->getInt() > 0
+                       ? ", or inside a transaction with --grammar-mix " +
+                             std::to_string(
+                                 options->at(Option::GRAMMAR_MIX)->getInt()) +
+                             "%"
+                       : std::string())
+               << ")" << std::endl;
 
   /* keep disabled vector tables in saved metadata, but never select them
    * for generic DML/DDL or grammar SQL */
@@ -4915,7 +5104,23 @@ bool Thd1::run_some_query() {
 
     auto table =
         all_session_tables->at(rand_int(all_session_tables->size() - 1));
-    auto option = pick_some_option();
+    /* --grammar-threads: threads 0..N-1 run only grammar lines,
+     * except right after a turn where there was nothing to run */
+    static const int grammar_threads =
+        options->at(Option::GRAMMAR_THREADS)->getInt();
+    /* --grammar-mix: inside a transaction, now and then a usual pick, so
+     * the transaction mixes grammar lines and pstress's own work (no random
+     * number is drawn when the option is 0: same sequence as before) */
+    static const int grammar_mix = options->at(Option::GRAMMAR_MIX)->getInt();
+    bool mix_turn = thread_id < grammar_threads && grammar_mix > 0 &&
+                    trx_left > 0 && rand_int(100, 1) <= grammar_mix;
+    Option::Opt option;
+    if (thread_id < grammar_threads && !grammar_idle && !mix_turn) {
+      option = Option::GRAMMAR_SQL;
+    } else {
+      grammar_idle = false;
+      option = pick_some_option();
+    }
     ddl_query = options->at(option)->ddl == true ? true : false;
     /* helper statements and skipped actions must not count as successes */
     success = false;

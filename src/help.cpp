@@ -837,8 +837,53 @@ void add_options() {
   opt->help =
       "file to be used  for grammar sql\nT1_INT_1, T1_INT_2 will be replaced "
       "with int columns of some table\n in database T1_VARCHAR_1, T1_VARCHAR_2 "
-      "will be replaced with varchar columns of some table in database";
+      "will be replaced with varchar columns of some table in database.\nA "
+      "line may hold several statements separated by /*fx:step*/; they run "
+      "in order on one connection and stop at the first failure. A step "
+      "followed by /*fx:try*/ instead may fail without ending the line";
   opt->setString("grammar.sql");
+
+  /* re-read the grammar file during the run */
+  opt = newOption(Option::INT, Option::GRAMMAR_FILE_RELOAD, "grammar-file-reload");
+  opt->help =
+      "Check --grammar-file every N seconds and read it again when it changed, "
+      "so another program can feed statements during the run. 0 (default) "
+      "reads it once at start. With N > 0 a missing or empty file is not an "
+      "error: the grammar action has nothing to run until the file appears";
+  opt->setInt(0);
+
+  /* grammar lines from another program, one at a time */
+  opt = newOption(Option::STRING, Option::GRAMMAR_SOCKET, "grammar-socket");
+  opt->help =
+      "Unix socket of a program that hands out grammar lines (instead of "
+      "--grammar-file): when the grammar action is picked (--grammar-sql), the "
+      "thread asks for its next line and reports how each step ended. Each "
+      "thread keeps one connection; if the socket is not there yet, the "
+      "action does nothing and the thread tries again a second later. "
+      "Protocol, one text line each way: NEXT <thread> -> <line> (empty: "
+      "nothing to run), then DONE <thread> <errno>:<microseconds> per step";
+  opt->setString("");
+
+  /* threads that only run grammar lines */
+  opt = newOption(Option::INT, Option::GRAMMAR_THREADS, "grammar-threads");
+  opt->help =
+      "Threads 0..N-1 run only the grammar action (--grammar-file or "
+      "--grammar-socket) instead of a weighted pick; the other threads pick "
+      "as usual (--grammar-sql still applies to them). When the grammar "
+      "action had nothing to run, the thread does one usual pick and asks "
+      "again next turn. Counted per node: each node numbers its threads "
+      "from 0. Must be 0 (default: every thread picks as usual) or "
+      "1 to --threads - 1";
+  opt->setInt(0);
+
+  /* grammar threads that sometimes run a usual pick inside a transaction */
+  opt = newOption(Option::INT, Option::GRAMMAR_MIX, "grammar-mix");
+  opt->help =
+      "With --grammar-threads: the chance (out of 100) that a grammar "
+      "thread, while inside a transaction (--trx-prob-k), does a usual pick "
+      "instead of a grammar line, so the transaction holds both. Outside a "
+      "transaction it still runs only grammar lines. 0 (default) to 100";
+  opt->setInt(0);
 }
 
 Option::~Option() {}
