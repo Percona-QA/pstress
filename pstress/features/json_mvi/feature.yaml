@@ -1,0 +1,32 @@
+description: "EXPERIMENT: JSON multi-valued indexes (CAST(... AS ... ARRAY)): writes that change the arrays, MEMBER OF / JSON_CONTAINS / JSON_OVERLAPS searches, index add/drop"
+
+# Own tables only: pstress's tables have no JSON columns.
+#   fx_mvi1: an UNSIGNED array index on $.tags and a CHAR array index on $.names
+#   fx_mvi2: a composite index (n, then the $.tags array)
+#   fx_mvi3: starts without one; the [ddl] lines add and drop mv_x1..3
+table_prefix: fx_mvi
+max_rows: 3000
+
+weights:
+  rows:   {default: 1, help: "INSERT/UPDATE/DELETE that change the indexed arrays (JSON_SET, JSON_ARRAY_APPEND, JSON_REMOVE, whole documents)"}
+  search: {default: 1, help: "MEMBER OF, JSON_CONTAINS and JSON_OVERLAPS searches (the index is used for these)"}
+  odd:    {default: 1, help: "documents where $.tags is a scalar, empty, null, missing, very long or has values the index refuses"}
+  ddl:    {default: 1, help: "multi-valued index add/drop, OPTIMIZE, TRUNCATE"}
+
+setup:
+  - CREATE TABLE IF NOT EXISTS fx_mvi1 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, doc JSON, n INT, KEY mv_tags ((CAST(doc->'$.tags' AS UNSIGNED ARRAY))), KEY mv_names ((CAST(doc->'$.names' AS CHAR(20) ARRAY))))
+  - CREATE TABLE IF NOT EXISTS fx_mvi2 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, doc JSON, n INT, KEY mv_comp (n, (CAST(doc->'$.tags' AS UNSIGNED ARRAY))))
+  - CREATE TABLE IF NOT EXISTS fx_mvi3 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, doc JSON, n INT)
+
+# Start empty; add codes only once we know why they happen.
+# All from the [odd] documents and the CHAR(20) index DDL, by design:
+expected_errors:
+  3903: "a value the index cannot CAST: a string in the UNSIGNED $.tags array, or $.tags is JSON null"
+  3752: a negative number in the UNSIGNED $.tags array
+  3908: a nested array in $.tags (the index stores scalars only)
+  3907: a name longer than CHAR(20) in $.names, or ADD INDEX on $.names over such rows
+
+# Errors a known server bug causes: counted on their own line ("KNOWN BUG"),
+# neither expected nor unexpected.
+known_bugs:
+  1062: "AUTO_INCREMENT moved back by DROP INDEX of a multi-valued index on fx_mvi3 while INSERTs run (draft bug_draft_autoinc_drop_functional_index.md, not filed)"
