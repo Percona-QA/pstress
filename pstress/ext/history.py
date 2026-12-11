@@ -126,6 +126,8 @@ def main():
     a = p.parse_args()
 
     trial = os.path.abspath(a.trial.rstrip("/"))
+    if a.repro:
+        a.repro = os.path.abspath(a.repro)   # mysqld reads a relative --datadir from its basedir
     run_dir, n = os.path.dirname(trial), int(os.path.basename(trial))
     # the features' mysqld: options this trial ran with; --mysqld-opt comes later and wins
     import mysqld_opts
