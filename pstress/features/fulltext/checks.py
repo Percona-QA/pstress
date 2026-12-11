@@ -68,25 +68,21 @@ def contains(parser, col, word):
     return f"{col} REGEXP '\\\\b{word}\\\\b'"
 
 
-def both_in_snapshot(ctx, t, index, word, expect=None):
-    """(rows, columns, parser, MATCH texts, scan texts) in a fresh snapshot,
-    texts as Counters of tuples."""
-    ctx.query("START TRANSACTION WITH CONSISTENT SNAPSHOT")
-    try:
-        rows = ctx.value(f"SELECT COUNT(*) FROM {t.name}")
-        if rows > MAX_ROWS:
-            ctx.no_verdict("table too big")
-        definition = index_definition(ctx, t.name, index)   # after the first read: MDL holds it
-        if expect is not None and definition != expect:
-            ctx.no_verdict("index changed")
-        cols, parser = definition
-        col_list = ", ".join(cols)
-        ft = ctx.query(f"SELECT {col_list} FROM {t.name} "
-                       f"WHERE MATCH({col_list}) AGAINST('+{word}' IN BOOLEAN MODE)")
-        scan = ctx.query(f"SELECT {col_list} FROM {t.name} WHERE ("
-                         + " OR ".join(contains(parser, c, word) for c in cols) + ")")
-    finally:
-        ctx.db.try_run("COMMIT")
+def both(ctx, t, index, word, expect=None):
+    """(rows, columns, parser, MATCH texts, scan texts), read inside the
+    caller's snapshot, texts as Counters of tuples."""
+    rows = ctx.value(f"SELECT COUNT(*) FROM {t.name}")
+    if rows > MAX_ROWS:
+        ctx.no_verdict("table too big")
+    definition = index_definition(ctx, t.name, index)   # after the first read: MDL holds it
+    if expect is not None and definition != expect:
+        ctx.no_verdict("index changed")
+    cols, parser = definition
+    col_list = ", ".join(cols)
+    ft = ctx.query(f"SELECT {col_list} FROM {t.name} "
+                   f"WHERE MATCH({col_list}) AGAINST('+{word}' IN BOOLEAN MODE)")
+    scan = ctx.query(f"SELECT {col_list} FROM {t.name} WHERE ("
+                     + " OR ".join(contains(parser, c, word) for c in cols) + ")")
     return rows, cols, parser, Counter(map(tuple, ft)), Counter(map(tuple, scan))
 
 
@@ -112,17 +108,25 @@ def differences(ft, scan):
 def match_equals_scan(ctx):
     t, index = pick(ctx)
     word = ctx.rng.choice(CHECK_WORDS)
-    rows, cols, parser, ft, scan = both_in_snapshot(ctx, t, index, word)
+    with ctx.consistent():
+        rows, cols, parser, ft, scan = both(ctx, t, index, word)
     indexable(ctx, parser, word)
     first = differences(ft, scan)
     if not first:
         return
-    rows2, _, _, ft2, scan2 = both_in_snapshot(ctx, t, index, word, expect=(cols, parser))
-    second = differences(ft2, scan2)
-    persists = {text: n for text, n in first.items()
-                if second.get(text) == n and scan[text] == scan2[text]}
-    if not persists:
-        ctx.no_verdict("the difference did not persist")
+    # the second look and the failure in one snapshot: the repro file then
+    # holds exactly the rows this look judged (ctx.fail reads them in it)
+    with ctx.consistent():
+        rows2, _, _, ft2, scan2 = both(ctx, t, index, word, expect=(cols, parser))
+        second = differences(ft2, scan2)
+        persists = {text: n for text, n in first.items()
+                    if second.get(text) == n and scan[text] == scan2[text]}
+        if not persists:
+            ctx.no_verdict("the difference did not persist")
+        report(ctx, t, index, word, rows, cols, parser, scan, persists)
+
+
+def report(ctx, t, index, word, rows, cols, parser, scan, persists):
     examples = [{"text": [str(x)[:120] for x in text],
                  "match_minus_scan": n, "scan_rows": scan[text]}
                 for text, n in list(persists.items())[:5]]
