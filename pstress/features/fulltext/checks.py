@@ -79,7 +79,10 @@ def both(ctx, t, index, word, expect=None):
         ctx.no_verdict("index changed")
     cols, parser = definition
     col_list = ", ".join(cols)
-    ft = ctx.query(f"SELECT {col_list} FROM {t.name} "
+    # FORCE INDEX: with several FULLTEXT indexes on the same columns (say one
+    # ngram, one default) the server picks one itself, and MATCH then answers
+    # with that index's parser, not the one this check judges by
+    ft = ctx.query(f"SELECT {col_list} FROM {t.name} FORCE INDEX ({index}) "
                    f"WHERE MATCH({col_list}) AGAINST('+{word}' IN BOOLEAN MODE)")
     scan = ctx.query(f"SELECT {col_list} FROM {t.name} WHERE ("
                      + " OR ".join(contains(parser, c, word) for c in cols) + ")")
@@ -134,10 +137,10 @@ def report(ctx, t, index, word, rows, cols, parser, scan, persists):
     ctx.fail(f"MATCH('+{word}') and a scan disagree on {len(persists)} text(s), in two snapshots",
              table=t.name, index=index, columns=cols, parser=parser, word=word,
              table_rows=rows, texts=examples,
-             match_sql=f"SELECT {col_list} FROM {t.name} WHERE MATCH({col_list}) "
+             match_sql=f"SELECT {col_list} FROM {t.name} FORCE INDEX ({index}) WHERE MATCH({col_list}) "
                        f"AGAINST('+{word}' IN BOOLEAN MODE)",
              repro=dict(table=t.name,
-                        query=f"SELECT {col_list} FROM {t.name} WHERE MATCH({col_list}) "
+                        query=f"SELECT {col_list} FROM {t.name} FORCE INDEX ({index}) WHERE MATCH({col_list}) "
                               f"AGAINST('+{word}' IN BOOLEAN MODE) ORDER BY {col_list}",
                         expect=f"SELECT {col_list} FROM {t.name} WHERE ("
                                + " OR ".join(contains(parser, c, word) for c in cols)
