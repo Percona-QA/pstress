@@ -103,6 +103,28 @@ def key_parts(ctx):
     return out
 
 
+def as_column_type(ctx, table, column, expr):
+    """The expression converted to the column's type, as the server does when
+    it stores it: an INT column holds ROUND(1.5 + 2) = 4, not 3.5."""
+    row = ctx.query(
+        "SELECT data_type, column_type FROM information_schema.columns "
+        f"WHERE table_schema = DATABASE() AND table_name = '{table}' AND column_name = '{column}'")
+    if not row:
+        ctx.no_verdict("column gone")
+    data_type, column_type = (str(v.decode() if isinstance(v, bytes) else v).lower() for v in row[0])
+    if data_type in ("tinyint", "smallint", "mediumint", "int", "integer", "bigint"):
+        target = "UNSIGNED" if "unsigned" in column_type else "SIGNED"
+    elif data_type == "decimal":
+        target = column_type.replace("unsigned", "").strip().upper()
+    elif data_type in ("float", "double"):
+        target = data_type.upper()
+    elif data_type in ("char", "varchar"):
+        target = "CHAR" + column_type[column_type.index("("):column_type.index(")") + 1]
+    else:
+        return f"({expr})"
+    return f"CAST(({expr}) AS {target})"
+
+
 def unescape(expr):
     """INFORMATION_SCHEMA writes quotes inside expressions as \\' ; SQL wants '."""
     return str(expr).replace("\\'", "'")
@@ -173,7 +195,8 @@ def index_equals_scan(ctx):
 
 
 def read_values(ctx, table, column, expr, index):
-    """{row: stored value} and {row: value computed again}, in one snapshot."""
+    """{row: stored value} and {row: value computed again}, in one snapshot;
+    `expr` is already converted to the column's type (as_column_type)."""
     key = row_key(ctx, table)
     with ctx.consistent():
         rows = ctx.value(f"SELECT COUNT(*) FROM {table}")
@@ -189,7 +212,7 @@ def read_values(ctx, table, column, expr, index):
         # from the index; with no index there is nothing to ignore
         skip = f"IGNORE INDEX ({index})" if index else ""
         again = Counter((tuple(r[:-1]), norm(r[-1])) for r in ctx.query(
-            f"SELECT {key}, ({expr}) FROM {table} {skip}"))
+            f"SELECT {key}, {expr} FROM {table} {skip}"))
     return rows, index, diff(stored, again)
 
 
@@ -204,20 +227,21 @@ def generated_values_right(ctx):
     index = ctx.rng.choice(indexed) if indexed else None
     if index is None and kind == "VIRTUAL":
         ctx.no_verdict("a VIRTUAL column without an index is always computed again")
-    rows, used, first = read_values(ctx, table, column, expr, index)
+    typed = as_column_type(ctx, table, column, expr)
+    rows, used, first = read_values(ctx, table, column, typed, index)
     if not first:
         return
-    rows2, used2, second = read_values(ctx, table, column, expr, index)
+    rows2, used2, second = read_values(ctx, table, column, typed, index)
     persists = {k: n for k, n in first.items() if second.get(k) == n}
     if not persists:
         ctx.no_verdict("the difference did not persist")
     hint = f"FORCE INDEX ({used2})" if used2 else ""
     ctx.fail(f"{kind} column {column} holds values its expression does not give, {len(persists) // 2 or 1} row(s), in two snapshots",
-             table=table, column=column, expression=expr, read_through=used2 or "the row",
+             table=table, column=column, expression=expr, compared_with=typed, read_through=used2 or "the row",
              stored_minus_computed={f"{k[0]}:{k[1]}": n for k, n in list(persists.items())[:10]},
              repro=dict(table=table,
                         query=f"SELECT {key}, `{column}` FROM {table} {hint} ORDER BY {key}",
-                        expect=f"SELECT {key}, ({expr}) FROM {table} {f'IGNORE INDEX ({used2})' if used2 else ''} ORDER BY {key}"))
+                        expect=f"SELECT {key}, {typed} FROM {table} {f'IGNORE INDEX ({used2})' if used2 else ''} ORDER BY {key}"))
 
 
 @check(every=30)
