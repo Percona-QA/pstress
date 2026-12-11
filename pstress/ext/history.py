@@ -93,6 +93,19 @@ def failure_time(trial, repro_file):
     raise SystemExit(f"no FAILED record names {os.path.basename(repro_file)}")
 
 
+def fresh_datadir(run_dir):
+    """FRESH_DATADIR_PER_TRIAL=1 in the run's config: every trial started from
+    data.template, not from the previous trial's datadir."""
+    import glob
+    for conf in glob.glob(os.path.join(run_dir, "*.conf")):
+        with open(conf, errors="replace") as f:
+            for line in f:
+                line = line.split("#", 1)[0].strip()
+                if line.startswith("FRESH_DATADIR_PER_TRIAL="):
+                    return line.split("=", 1)[1].strip().strip('"\'') == "1"
+    return False
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("trial", help="the trial directory, e.g. runs/530454/2")
@@ -120,7 +133,8 @@ def main():
     if trial_opts:
         print("scratch server gets the trial's mysqld options from features/mysqld.txt: " + " ".join(trial_opts))
     a.mysqld_opt = trial_opts + a.mysqld_opt
-    start_data = os.path.join(run_dir, str(n - 1), "data") if n > 1 else os.path.join(run_dir, "data.template")
+    start_data = os.path.join(run_dir, str(n - 1), "data") if n > 1 and not fresh_datadir(run_dir) \
+        else os.path.join(run_dir, "data.template")
     if not os.path.isdir(start_data):
         sys.exit(f"the data this trial started from is not there: {start_data}")
     if a.crash == bool(a.repro):
