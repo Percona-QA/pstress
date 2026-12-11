@@ -170,6 +170,11 @@ def main():
         datadir = os.path.join(work, "data")
         shutil.copytree(start_data, datadir, symlinks=True)
         proc, sock = start_server(a.basedir, datadir, work, a.mysqld_opt)
+        if start_data.endswith("data.template"):
+            # an empty server: the trial created its database before any statement
+            conn = repro.connect(sock, None)
+            repro._run(conn, f"CREATE DATABASE IF NOT EXISTS `{a.database}`")
+            conn.close()
         try:
             with open(os.path.join(work, "replay.log"), "w") as log:
                 res = history.replay(sock, a.database, stmts, a.speed, log=log)
