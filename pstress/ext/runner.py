@@ -387,7 +387,9 @@ def main():
                 "not every second (single-threaded repro)")
         live.start()
     elif fed and not args.feed_file:
-        log(f"--feed-file is needed for {', '.join(f.name for f in fed)} (run_in: pstress); not running them")
+        names = ', '.join(f.name for f in fed)
+        log(f"no pstress to run {names}'s lines (run_in: pstress): give --live-socket or --feed-file, "
+            f"or --run-in {fed[0].name}=runner to run them here; not running them")
         fed = []
 
     # with --schema-per-line the live feed reads the schema itself; a second
