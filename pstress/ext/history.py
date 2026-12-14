@@ -26,6 +26,39 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pstress_ext import history, repro  # noqa: E402
 
 
+KEYRING_FILES = ("mysqld.my", "component_keyring_file.cnf")
+
+
+def add_keyring_files(datadir, trial):
+    """Give a scratch datadir the trial's keyring setup when it lacks one.
+
+    pstress-run writes mysqld.my and component_keyring_file.cnf into each
+    trial's datadir after copying data.template, so a replay that starts from
+    the template has no keyring: encrypted tablespaces and tables then fail
+    and the replay is not faithful. Copy both files from a datadir of the run
+    that has them (the trial's own first), or write them when the trial's
+    error log shows component_keyring_file. The keyring itself starts empty,
+    as at the start of a trial. Returns what was done, or None."""
+    import glob
+    if os.path.exists(os.path.join(datadir, KEYRING_FILES[0])):
+        return None
+    run_dir = os.path.dirname(trial)
+    for d in [os.path.join(trial, "data")] + sorted(glob.glob(os.path.join(run_dir, "*", "data"))):
+        if all(os.path.exists(os.path.join(d, k)) for k in KEYRING_FILES):
+            for k in KEYRING_FILES:
+                shutil.copy(os.path.join(d, k), os.path.join(datadir, k))
+            return f"keyring files copied from {d}"
+    err = os.path.join(trial, "log", "master.err")
+    if os.path.exists(err) and "component_keyring_file" in open(err, errors="replace").read():
+        with open(os.path.join(datadir, "mysqld.my"), "w") as f:
+            f.write('{\n "components": "file://component_keyring_file"\n}\n')
+        with open(os.path.join(datadir, "component_keyring_file.cnf"), "w") as f:
+            f.write('{\n "path": "%s",\n "read_only": false\n}\n'
+                    % os.path.join(datadir, "component_keyring_file"))
+        return "keyring files written (component_keyring_file, from the trial's error log)"
+    return None
+
+
 def start_server(basedir, datadir, work, opts=()):
     cnf = os.path.join(datadir, "component_keyring_file.cnf")
     if os.path.exists(cnf):     # the keyring file moved with the datadir
@@ -169,6 +202,9 @@ def main():
         os.makedirs(work)
         datadir = os.path.join(work, "data")
         shutil.copytree(start_data, datadir, symlinks=True)
+        note = add_keyring_files(datadir, trial)
+        if note and attempt == 1:
+            print(note)
         proc, sock = start_server(a.basedir, datadir, work, a.mysqld_opt)
         if start_data.endswith("data.template"):
             # an empty server: the trial created its database before any statement

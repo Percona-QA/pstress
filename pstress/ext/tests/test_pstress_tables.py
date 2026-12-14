@@ -790,4 +790,33 @@ expect("dropped, a value held T<digit>" in _ps.cost_report(1, 10) and "fulltext:
        "summary: fed lines dropped for T<digit> are reported with their line")
 expect("dropped" not in Stats().cost_report(1, 10), "summary: no T<digit> line when nothing was dropped")
 
+# ----- history.py --crash/--repro from data.template: the scratch datadir gets the trial's keyring files
+import importlib.util as _hilu, tempfile as _htf, json as _hjson
+_hspec = _hilu.spec_from_file_location("history_script", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "history.py"))
+_hs = _hilu.module_from_spec(_hspec); _hspec.loader.exec_module(_hs)
+with _htf.TemporaryDirectory() as _hd:
+    _run = os.path.join(_hd, "run"); _tr = os.path.join(_run, "2")
+    os.makedirs(os.path.join(_tr, "data")); os.makedirs(os.path.join(_tr, "log"))
+    for _k, _v in (("mysqld.my", '{"components": "file://component_keyring_file"}'),
+                   ("component_keyring_file.cnf", '{"path": "/old/place/component_keyring_file", "read_only": false}')):
+        open(os.path.join(_tr, "data", _k), "w").write(_v)
+    _s1 = os.path.join(_hd, "s1"); os.makedirs(_s1)
+    _n1 = _hs.add_keyring_files(_s1, _tr)
+    expect(_n1 and "copied" in _n1 and all(os.path.exists(os.path.join(_s1, k)) for k in _hs.KEYRING_FILES),
+           f"history: a scratch datadir from data.template gets the trial's keyring files ({_n1})")
+    expect(_hs.add_keyring_files(_s1, _tr) is None, "history: a datadir that already has mysqld.my is left as it is")
+    for _k in _hs.KEYRING_FILES:
+        os.remove(os.path.join(_tr, "data", _k))
+    open(os.path.join(_tr, "log", "master.err"), "w").write("Component component_keyring_file reported: 'Keyring component initialized successfully.'")
+    _s2 = os.path.join(_hd, "s2"); os.makedirs(_s2)
+    _n2 = _hs.add_keyring_files(_s2, _tr)
+    _cnf = _hjson.load(open(os.path.join(_s2, "component_keyring_file.cnf"))) if _n2 else {}
+    expect(_n2 and "written" in _n2 and _cnf.get("path") == os.path.join(_s2, "component_keyring_file")
+           and "component_keyring_file" in open(os.path.join(_s2, "mysqld.my")).read(),
+           "history: with no datadir left, the keyring files are written when the error log shows component_keyring_file")
+    open(os.path.join(_tr, "log", "master.err"), "w").write("ready for connections")
+    _s3 = os.path.join(_hd, "s3"); os.makedirs(_s3)
+    expect(_hs.add_keyring_files(_s3, _tr) is None and not os.listdir(_s3),
+           "history: a trial without a keyring gets no keyring files")
+
 print("ALL PASS" if ok else "SOME FAILED")
