@@ -45,6 +45,10 @@ void Node::workerThread(int number) {
   }
 
   if (options->at(Option::LOG_QUERY_DURATION)->getBool()) {
+    /* lets a tool line this log up with other logs: each query's start offset
+     * (the number before "=>") counts microseconds from this moment */
+    thread_log << "- Query start offsets count from " << log_start_time_us()
+               << " microseconds since the epoch" << std::endl;
     thread_log.precision(3);
     thread_log << std::fixed;
     std::cerr.precision(3);
