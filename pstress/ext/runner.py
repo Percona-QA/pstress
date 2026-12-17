@@ -27,6 +27,8 @@ import sys
 import threading
 import time
 
+from pymysql.constants import SERVER_STATUS
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from pstress_ext import caps, feed, server                      # noqa: E402
@@ -264,9 +266,20 @@ def checker(feature, args, schema, stats, stop, out_dir, fail_file):
                 log(f"CHECK FAILED: {feature.name}.{c.__name__} (see FAILED)")
             stats.check(feature.name, c.__name__, outcome)
             stats.timed(f"check {feature.name}.{c.__name__}", time.monotonic() - began)
-            # whatever happened, leave no open transaction or changed session
-            db.try_run("ROLLBACK", feature.name)
+            end_open_transaction(db, feature.name)
         db.close()
+
+
+def end_open_transaction(db, feature_name):
+    """After a check: roll back only if a transaction is still open (the
+    check raised inside ctx.consistent(), or ran its own START TRANSACTION),
+    so the next check does not run in a stale snapshot or keep row locks.
+    The server says so in every reply's status flags; a plain autocommit read
+    or a COMMIT clears it, so the checks log shows a ROLLBACK only when one
+    undid something. A failed statement's reply carries no status, so the
+    flag keeps its last value: an open transaction still gets its ROLLBACK."""
+    if db.conn is not None and db.conn.server_status & SERVER_STATUS.SERVER_STATUS_IN_TRANS:
+        db.try_run("ROLLBACK", feature_name)
 
 
 def trimmer(feature, args, stats, stop, out_dir, every=2.0, batch=1000):

@@ -819,4 +819,20 @@ with _htf.TemporaryDirectory() as _hd:
     expect(_hs.add_keyring_files(_s3, _tr) is None and not os.listdir(_s3),
            "history: a trial without a keyring gets no keyring files")
 
+# after a check, ROLLBACK only when the server says a transaction is open
+class _StatusConn:
+    def __init__(self, status): self.server_status = status
+class _RbDb:
+    def __init__(self, status): self.conn = _StatusConn(status) if status is not None else None; self.ran = []
+    def try_run(self, sql, feature="-"): self.ran.append(sql); return []
+_rb = _RbDb(0x0002)                     # autocommit on, no transaction (after a plain SELECT)
+runner.end_open_transaction(_rb, "acid")
+expect(_rb.ran == [], "check end: no ROLLBACK after a plain autocommit read")
+_rb = _RbDb(0x0002 | 0x0001)            # SERVER_STATUS_IN_TRANS still set
+runner.end_open_transaction(_rb, "acid")
+expect(_rb.ran == ["ROLLBACK"], "check end: ROLLBACK when a transaction is left open")
+_rb = _RbDb(None)                       # connection lost: nothing to roll back
+runner.end_open_transaction(_rb, "acid")
+expect(_rb.ran == [], "check end: no ROLLBACK on a lost connection")
+
 print("ALL PASS" if ok else "SOME FAILED")
