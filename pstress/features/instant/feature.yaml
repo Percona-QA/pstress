@@ -1,0 +1,29 @@
+description: "EXPERIMENT: instant DDL: many ALGORITHM=INSTANT ADD/DROP/RENAME COLUMN on the same tables (row versions, up to MySQL's limit), mixed with DML and rebuilds; old rows must read the right default"
+
+# Own tables only. Every instantly added column carries its default in its
+# name: ci<N>_d<V> is INT NOT NULL DEFAULT V, cs<N>_d<V> is VARCHAR(20) NOT
+# NULL DEFAULT 'd<V>'. Writes to them keep that link (V + 1000*k, 'd<V>-k'),
+# so a check can tell, row by row, whether the value read is right.
+#   fx_inst1, fx_inst2: instant DDL and DML; fx_inst2 has a secondary index
+#   on a, s, so the rebuilds also rebuild an index
+#   fx_inst3: instant DDL only, rows written once (old rows that never change);
+#   never rebuilt, so its row versions only grow, up to the server's limit
+table_prefix: fx_inst
+max_rows: 3000
+
+weights:
+  rows: {default: 1, help: "INSERT/UPDATE/DELETE, including writes to the instantly added columns"}
+  read: {default: 1, help: "SELECTs and searches on instantly added columns (some through an index on them)"}
+  ddl:  {default: 1, help: "ALGORITHM=INSTANT ADD (FIRST / AFTER / last), DROP, RENAME COLUMN; rebuilds (FORCE, OPTIMIZE) that reset the row versions; index add/drop on added columns"}
+
+setup:
+  - CREATE TABLE IF NOT EXISTS fx_inst1 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, a INT, s VARCHAR(20))
+  - CREATE TABLE IF NOT EXISTS fx_inst2 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, a INT, s VARCHAR(20), KEY k_as (a, s))
+  - CREATE TABLE IF NOT EXISTS fx_inst3 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, a INT, s VARCHAR(20))
+
+# Seen in runs 758664 and 019492 (1054, 1091 and 1412 are expected for every
+# feature: a column dropped or the table changed by a concurrent DDL):
+expected_errors:
+  1845: "ALGORITHM=INSTANT DROP of a column that has an index (fx_inst2's k_<column>): not supported, the server says to use COPY/INPLACE"
+  4092: "fx_inst3 (never rebuilt) reached the maximum number of row versions: no more instant ADD/DROP until a rebuild; by design (run 794017, from trial 2)"
+  4157: "instant ADD would let the largest possible row exceed the row size limit (many VARCHAR(20) columns added); by design"

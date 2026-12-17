@@ -1,0 +1,55 @@
+description: InnoDB FULLTEXT search on the feature's own tables and on pstress's tables (our fx_ft indexes on their text columns), default and ngram parsers
+
+# Own tables: a stable home with lots of words (MATCH in DELETE/UPDATE,
+# an explicit FTS_DOC_ID, an ngram index). pstress's tables: our fx_ft indexes
+# ride along pstress's own DDL (rebuilds, encryption, compression, tablespace
+# moves, column drops), which fx_ tables never see. pstress_ext/guard.py keeps
+# every line to what pstress cannot notice.
+table_prefix: fx_fts
+pstress_tables: true          # lets lines use {pstress_table}: pstress's tables (tt_N)
+max_rows: 3000
+
+# Tag weights (FEATURE_WEIGHTS=fulltext.ddl=3,... in the pstress-run config, or
+# runner.py --weight).
+# Each multiplies the w= of the queries.sql lines with its [tag].
+weights:
+  rows:        {default: 1, help: "DML that writes words: the feature's tables, and pstress's text columns"}
+  search:      {default: 1, help: "MATCH ... AGAINST in all modes"}
+  ddl:         {default: 1, help: "FULLTEXT index add/drop (sets how many pstress tables carry one, like C++ --fulltext-prob), OPTIMIZE, TRUNCATE"}
+  maintenance: {default: 1, help: "OPTIMIZE with innodb_optimize_fulltext_only, ANALYZE"}
+  innodb_ft_tables: {default: 0, help: "reads of INFORMATION_SCHEMA.INNODB_FT_* (via innodb_ft_aux_table); off: they crash the server on a known bug (pars0pars.cc:745)"}
+
+# Settings the FULLTEXT indexes are built with. Trials reuse the datadir, so
+# when one of these differs from what the indexes were built with (MYEXTRA,
+# ADD_RANDOM_OPTIONS, a mysqld: line), the runner runs @on_change in checks.py,
+# which rebuilds them; until it succeeds the checks are off (no false failures).
+depends_on:
+  - innodb_ft_min_token_size
+  - innodb_ft_max_token_size
+  - ngram_token_size
+  - innodb_ft_enable_stopword
+  - innodb_ft_server_stopword_table
+
+# mysqld startup options, one value per trial (pstress-run.py applies them;
+# the run config's MYEXTRA wins).
+mysqld:
+  - --innodb-ft-cache-size={choice:1600000|8000000}     # minimum: the index cache syncs to disk far more often
+  - --innodb-ft-sort-pll-degree={choice:1|2|4}          # threads that build a FULLTEXT index
+
+setup:
+  - CREATE TABLE IF NOT EXISTS fx_fts1 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, title VARCHAR(200), body TEXT, n INT, FULLTEXT KEY ft_tb (title, body))
+  - CREATE TABLE IF NOT EXISTS fx_fts2 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, body TEXT, FULLTEXT KEY ft_ng (body) WITH PARSER ngram)
+  - CREATE TABLE IF NOT EXISTS fx_fts3 (FTS_DOC_ID BIGINT UNSIGNED AUTO_INCREMENT NOT NULL PRIMARY KEY, body TEXT, FULLTEXT KEY ft_b (body))
+
+# expected_errors: only FULLTEXT's own; errors from pstress's activity (table or
+# column dropped meanwhile, lock waits, ...) and from repeat-safe index lines
+# are expected by the framework already.
+expected_errors:
+  1191: no FULLTEXT index matches the MATCH column list (index dropped meanwhile)
+  1214: partitioned or temporary table, FULLTEXT is not supported there
+  7001: Percona compressed column cannot be in an index
+  1406: the words do not fit the column
+  1062: words written into a column with a UNIQUE index
+  1366: text not valid in the column's character set
+  1231: innodb_ft_aux_table names a table whose FULLTEXT index was dropped meanwhile
+  182: "fx_fts3 updates racing, two compute the same MAX(FTS_DOC_ID) + 1 (Invalid InnoDB FTS Doc ID)"

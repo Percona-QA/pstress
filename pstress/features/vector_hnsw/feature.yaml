@@ -1,0 +1,65 @@
+description: HNSW vector indexes under concurrent DML, index DDL and ANN searches
+
+# skip this feature when the server has no HNSW support (see ext/pstress_ext/caps.py)
+requires: [hnsw]
+
+# the tables this feature works on; {table} in queries.sql picks one of them
+table_prefix: fx_vec
+
+# keep each table near this many rows: the runner trims the oldest rows of a
+# larger table, so big index rebuilds and searches do not slow the whole server
+max_rows: 3000
+
+# pstress's own vector tables too (tt_N_v, when pstress-ps runs with vectors on):
+# the [pstress] lines search them, through pstress's own HNSW index, and the
+# checks judge them; pstress itself does their rows and index changes. With
+# vectors off (--no-vector) those lines find no table and are skipped.
+pstress_tables: true
+pstress_indexes: true
+
+# run once at the start of every trial; the tables survive between trials
+# (the datadir is reused), so they must not fail when the table exists
+# Tag weights (FEATURE_WEIGHTS=vector_hnsw.dup=17,... in the pstress-run config, or
+# runner.py --weight).
+# Each multiplies the w= of the queries.sql lines with its [tag].
+weights:
+  rows:   {default: 1, help: "INSERT/UPDATE/REPLACE/DELETE of vectors"}
+  dup:    {default: 1, help: "the duplicate-vector INSERT on top of rows; 17 = the w=70 experiment that found PS-11828 as often as feed mode"}
+  ddl:    {default: 1, help: "vector index add/drop/rebuild, FORCE, OPTIMIZE, TRUNCATE (builds slow pstress)"}
+  search: {default: 1, help: "ANN searches in the C++ select_vector_ann shapes"}
+  odd:    {default: 1, help: "the isolated table fx_vecodd: wrong dimensions, extreme values, MODIFY"}
+
+setup:
+  - CREATE TABLE IF NOT EXISTS fx_vec1   (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, v VECTOR(1)   NOT NULL, n INT, KEY kn (n))
+  - CREATE TABLE IF NOT EXISTS fx_vec4   (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, v VECTOR(4)   NOT NULL, n INT, KEY kn (n))
+  - CREATE TABLE IF NOT EXISTS fx_vec16  (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, v VECTOR(16)  NOT NULL, n INT, KEY kn (n))
+  - CREATE TABLE IF NOT EXISTS fx_vec128 (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, v VECTOR(128) NOT NULL, n INT, KEY kn (n))
+  - CREATE TABLE IF NOT EXISTS fx_vecodd (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, v VECTOR(8) NOT NULL, n INT, KEY kn (n))
+
+# fx_vecodd takes the statements that damage a table on purpose: vector
+# dimension changes with rows in place (the server keeps the old-dimension
+# rows) and INSERT IGNORE of a wrong-dimension vector (stores a 0-byte value,
+# the known bug of vector_insert_ignore_zero_byte_JIRA.md). Only lines naming
+# it ({table:fx_vecodd}) use it; its results are counted as vector_hnsw/isolated.
+isolated_tables:
+  fx_vecodd: holds wrong-dimension and 0-byte rows on purpose
+isolated_expected_errors:
+  1210: DISTANCE() over rows of another dimension (shorter rows, MODIFY)
+  7040: rows or the vector index do not fit the new dimension
+  1406: rows longer than the new dimension (MODIFY, INSERT without IGNORE)
+  6136: reading the 0-byte value left by INSERT IGNORE of a too-long vector (known server bug, PS 9.7.4)
+  6138: DISTANCE() over that 0-byte value (same known server bug)
+
+# errors that are a normal outcome of this feature's statements; anything else
+# is reported as UNEXPECTED in summary.txt. Lock waits, deadlocks and an index
+# already there / already gone (1061, 1091) are expected by the framework.
+expected_errors:
+  1146: table dropped by another thread
+  1235: a second vector index on one table (one per table is supported)
+  1846: LOCK=NONE or ALGORITHM=INSTANT on a table with a vector index
+  7043: a zero vector cannot go into a cosine index
+  1412: a rebuild finished between a check's START TRANSACTION and its first read
+  1210: a {vector:wrongdim} query vector (DISTANCE() refuses the wrong dimension)
+  3170: innodb_hnsw_max_memory too small for the change (pstress-run --mso flips it to 4 KB / 64 KB)
+  1048: a {vector:row} subquery found no row, so the value is NULL for a NOT NULL column
+  7040: an index build or a row that does not fit the dimension (only from fx_vecodd lines now)

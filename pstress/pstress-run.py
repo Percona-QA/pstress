@@ -34,6 +34,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import string
 import subprocess
 import sys
@@ -56,6 +57,9 @@ DEFAULT_CONFIGURATION_FILE = "pstress-run-80.conf"
 # .conf variable -- this is a single constant set once at script start, not
 # tied to SQL_FILES_TIMEOUT (a separate, SQL-files-mode-only setting).
 WAIT_FOR_SERVER_TO_DISAPPEAR = 120
+# extra seconds given to the feature runner with the live feed; the harness
+# stops it once pstress has exited (see _start_features, _stop_features)
+LIVE_RUNNER_MARGIN = 120
 
 # Field/record separators used to move data out of the bash config-loading
 # subprocess without fighting bash's own quoting rules in declare -p output.
@@ -165,6 +169,61 @@ def pids_matching(*substrings, regex=None, exclude_grep=True):
         except ValueError:
             continue
     return pids
+
+
+def _ancestor_pids():
+    """This process and every parent up to init."""
+    pids, pid = set(), os.getpid()
+    while pid > 1 and pid not in pids:
+        pids.add(pid)
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                # field 4 is the parent pid; the command name (field 2) may
+                # contain spaces, so split after its closing parenthesis
+                pid = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return pids
+
+
+# Programs pstress-run itself runs; only these are swept as strays.
+_HARNESS_PROGRAMS = ("mysqld", "mysqld-debug", "mariadbd", "socat", "xtrabackup", "garbd", "rr", "gdb")
+
+
+def harness_stray_pids(randomd, pstress_bin, log=None):
+    """pids_matching(randomd), narrowed to processes this harness starts:
+    mysqld, the pstress binary, the feature runner and the PXC/GR helpers.
+
+    The plain match used to SIGKILL (and, in emergency_cleanup(), killpg)
+    anything whose command line merely mentioned the run id -- a `tail -f`
+    of the run log, an editor, a monitoring script reading the WORKDIR, or
+    the shell that started such a script. Those are left alone now and
+    reported through `log`.
+    """
+    own = _ancestor_pids()
+    pstress_name = os.path.basename(pstress_bin or "") or "pstress"
+    keep = []
+    for pid in pids_matching(randomd):
+        if pid in own:
+            continue
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+        except OSError:
+            continue
+        if not argv:
+            continue
+        prog = os.path.basename(argv[0])
+        arg1 = argv[1] if len(argv) > 1 else ""
+        runner = arg1.endswith("/ext/runner.py")                       # python3 .../ext/runner.py
+        sst_script = prog in ("bash", "sh") and os.path.basename(arg1).startswith("wsrep_sst")
+        gdb_wrapper = prog in ("bash", "sh") and arg1 == "-c" and "gdb" in " ".join(argv[2:3])
+        if (prog in _HARNESS_PROGRAMS or prog == pstress_name or prog.startswith("wsrep_sst")
+                or runner or sst_script or gdb_wrapper):
+            keep.append(pid)
+        elif log is not None:
+            log(f"Not killing PID {pid}, it was not started by pstress-run: {' '.join(argv)[:200]}")
+    return keep
 
 
 def process_ids_matching(pattern):
@@ -2134,7 +2193,7 @@ class PstressRun:
         for pid, proc in list(self._tracked_procs.items()):
             self.kill_server(9, pid, proc=proc)
         try:
-            stray = pids_matching(self.randomd)
+            stray = harness_stray_pids(self.randomd, getattr(self, "pstress_bin", ""), self.echoit)
         except Exception:
             stray = []
         for pid in stray:
@@ -2175,7 +2234,7 @@ class PstressRun:
         self.echoit("CTRL+C Was pressed. Attempting to terminate running processes...")
         for pid, proc in list(self._tracked_procs.items()):
             self.kill_server(9, pid, proc=proc)
-        kill_pids = pids_matching(self.randomd)
+        kill_pids = harness_stray_pids(self.randomd, getattr(self, "pstress_bin", ""), self.echoit)
         if kill_pids:
             self.echoit(f"Terminating the following PID's: {' '.join(str(p) for p in kill_pids)}")
             for pid in kill_pids:
@@ -2232,6 +2291,8 @@ class PstressRun:
     # ------------------------------------------------------------------
     def pstress_test(self):
         self.trial += 1
+        if self.s("FRESH_DATADIR_PER_TRIAL", "0") == "1" and self.trial > 1:
+            self.reinit_datadir = 1   # start from the datadir template (trial 1 always does)
         rundir = self.s("RUNDIR")
         workdir = self.s("WORKDIR")
         basedir = self.s("BASEDIR")
@@ -2312,6 +2373,9 @@ class PstressRun:
             self.echoit(f"ADD_RANDOM_ROCKSDB_OPTIONS=1: adding RocksDB mysqld option(s) {options_to_add} to this run's PS_EXTRA...")
             self.ps_extra = f"{self.ps_extra} {options_to_add}"
             write_text(f"{trial_dir}/MYEXTRA", f"{self.ps_extra}\n\n")
+
+        # mysqld: lines in the enabled features' feature.yaml (ext/mysqld_opts.py)
+        self._add_feature_mysqld_options(trial_dir)
 
         if re.search(r"innodb[_-]log[_-]checksum[_-]algorithm", self.ps_extra, re.IGNORECASE):
             for f in glob.glob(f"{trial_dir}/data/ib_log*"):
@@ -2769,6 +2833,12 @@ class PstressRun:
             self.issue_trial_numbers.add(self.trial)
             return True
 
+        # A feature check (pstress/features/*/checks.py) found a wrong result:
+        # keep the trial like a crash, it is just as much a bug.
+        if os.path.exists(f"{trial_dir}/features/FAILED"):
+            self.echoit(f"Feature check FAILED, see {trial_dir}/features/FAILED")
+            issue_found = True
+
         if issue_found:
             return save_for_issue()
         # bash uses plain `grep` (no -i) for these three -- case-sensitive,
@@ -2832,12 +2902,31 @@ class PstressRun:
         dynamic_query_parameter = self.s("DYNAMIC_QUERY_PARAMETER")
 
         if self.pxc == 0 and self.grp_rpl == 0:
+            # FEATURE_FEED_THREADS=N (optional, default 0) adds N threads that run only
+            # feature lines, so pstress keeps THREADS for its own work
+            feed_threads = self._feed_threads() if self._fed_features() else 0
             cmd = (
-                f"{self.pstress_bin} --database=test --threads={self.i('THREADS')} "
+                f"{self.pstress_bin} --database=test --threads={self.i('THREADS') + feed_threads} "
                 f"--queries-per-thread={queries_per_thread} --logdir={trial_dir} --user=root --socket={self.socket} "
                 f"--seed {seed} --step {self.trial} --metadata-path {workdir}/ --seconds {pstress_run_timeout} "
                 f"{dynamic_query_parameter} --engine={self.engine}"
             )
+            if self._fed_features():
+                # run_in: pstress features. Live feed (default): pstress asks the
+                # runner for each line over a socket when it runs it.
+                # FEATURE_FEED=file: the runner writes a feed file that pstress
+                # re-reads every second (a pstress-ps without --grammar-socket)
+                # With FEATURE_FEED_THREADS=N, pstress threads
+                # 0..N-1 (the added ones) run only feature lines (pstress-ps
+                # built with --grammar-threads); the THREADS others run none,
+                # so the weight is 0 whatever FEATURE_FEED_WEIGHT says
+                cmd += f" --grammar-sql {self._feed_weight()}"
+                if feed_threads:
+                    cmd += f" --grammar-threads {feed_threads}"
+                if self.s("FEATURE_FEED") != "file":
+                    cmd += f" --grammar-socket {trial_dir}/features/live.sock"
+                else:
+                    cmd += f" --grammar-file {trial_dir}/features/feed.sql --grammar-file-reload 1"
         elif self.i("PXC_CLUSTER_RUN") == 1:
             cfg = read_text(self.s("PXC_CLUSTER_CONFIG")).replace("/tmp", f"{trial_dir}")
             write_text(f"{trial_dir}/pstress-cluster-run.cfg", cfg)
@@ -2863,13 +2952,51 @@ class PstressRun:
             )
 
         if self.reinit_datadir == 1:
-            cmd = f"{cmd} --prepare"
+            # The datadir came from the template, so step_<N-1>.dll does not match
+            # it: create fresh tables, then run the workload (--fresh-metadata,
+            # upstream 3dccf56). --prepare would stop right after creating the
+            # tables, so such a trial ran no pstress workload; it is the fallback
+            # for a pstress-ps without --fresh-metadata.
+            if self._pstress_has("--fresh-metadata"):
+                cmd = f"{cmd} --fresh-metadata"
+            else:
+                cmd = f"{cmd} --prepare"
+                self.echoit("This pstress-ps has no --fresh-metadata: on a fresh datadir it can only "
+                            "--prepare (create tables, no workload) this trial. Build pstress with "
+                            "upstream commit 3dccf56 to run the workload too.")
             self.reinit_datadir = 0
 
+        # live feed: start the feature runner first and wait for its socket,
+        # so pstress's first asks get lines, not empty answers (each empty
+        # answer turns a feature-only thread's turn into a usual pick).
+        # On step 1, --prepare and --fresh-metadata pstress drops and
+        # recreates database test, which would remove the tables the runner
+        # just set up. --use-existing-database (upstream a757efc) keeps the
+        # database; the harness creates it after every server start. Only a
+        # pstress-ps without that option makes pstress go first, and the
+        # runner then starts once pstress has made its new tables.
+        live_sock = (f"{trial_dir}/features/live.sock"
+                     if self.s("FEATURES") and self._fed_features() and self.s("FEATURE_FEED") != "file" else None)
+        recreates_db = (bool(re.search(r"--step 1(\s|$)|--prepare\b|--fresh-metadata\b", cmd))
+                        and "--use-existing-database" not in cmd)
+        if live_sock and recreates_db and self._pstress_has("--use-existing-database"):
+            cmd = f"{cmd} --use-existing-database"
+            recreates_db = False
         self.echoit(cmd)
         pstress_log = f"{trial_dir}/pstress.log"
+        features_pid = None
+        since = self._server_now() if live_sock and recreates_db else None
+        if live_sock and not recreates_db:
+            if os.path.exists(live_sock):
+                os.unlink(live_sock)
+            features_pid = self._start_features(trial_dir, pstress_run_timeout)
+            self._wait_live_socket(live_sock, features_pid, 60)
         self.pqpid = self._spawn(cmd, out_path=pstress_log)
         pqproc = self._tracked_procs[self.pqpid]
+        if live_sock and recreates_db:
+            self._wait_pstress_tables(since, pqproc, 120)
+        if features_pid is None:
+            features_pid = self._start_features(trial_dir, pstress_run_timeout)
         self.timeout_reached = 0
         self.echoit(f"pstress running (Max duration: {pstress_run_timeout}s)...")
         for x in range(1, pstress_run_timeout + 1):
@@ -2902,6 +3029,299 @@ class PstressRun:
                     self.echoit("TIMEOUT_INCREMENT option was disabled and set to 0")
                 self.set_cfg("PSTRESS_RUN_TIMEOUT", pstress_run_timeout + timeout_increment)
                 break
+        self._stop_features(features_pid, trial_dir, pqproc)
+
+    # ------------------------------------------------------------------
+    # Feature runner: pstress/ext/runner.py drives the feature folders in
+    # pstress/features/ next to pstress-ps, on the same server, for the
+    # length of the trial. Enabled by FEATURES in the config file.
+    # ------------------------------------------------------------------
+    def _start_features(self, trial_dir, seconds):
+        """Start the feature runner for this trial; returns its pid, or None
+        when FEATURES is not set. Standalone servers only for now."""
+        features = self.s("FEATURES")
+        if not features:
+            return None
+        if self.pxc == 1 or self.grp_rpl == 1:
+            self.echoit("FEATURES is set, but the feature runner supports only a standalone server; not started")
+            return None
+        if self._live_feed():
+            # the runner starts before pstress and would reach its own end
+            # first, leaving pstress's last seconds with empty answers; give it
+            # a margin: _stop_features stops it once pstress has exited
+            seconds += LIVE_RUNNER_MARGIN
+        cmd = (
+            f"{sys.executable} {self.script_pwd}/ext/runner.py --socket {self.socket} --database test "
+            f"--features {features} --threads {self.i('FEATURE_THREADS', 4)} --seconds {seconds} "
+            f"--seed {self.s('SEED')} --step {self.trial} --trial-dir {trial_dir}"
+        )
+        if self._live_feed():
+            cmd += f" --live-socket {trial_dir}/features/live.sock"
+            # single-threaded run (often a repro): read the schema before each
+            # fed line, so a same-seed run hands out the same lines
+            if self.i("THREADS") <= 1:
+                cmd += " --schema-per-line"
+        elif self._fed_features():
+            cmd += (f" --feed-file {trial_dir}/features/feed.sql --pstress-logdir {trial_dir}"
+                    f" --perror {self.s('BASEDIR')}/bin/perror")
+            # FEATURE_FEED_LINES=N fixes the feed size; unset: automatic
+            if self.s("FEATURE_FEED_LINES"):
+                cmd += f" --feed-lines {self.i('FEATURE_FEED_LINES')}"
+        for name, mode in self._run_in_overrides().items():
+            cmd += f" --run-in {shlex.quote(name + '=' + mode)}"
+        # FEATURE_WEIGHTS="fulltext.ddl=3,vector_hnsw.dup=17" (FEATURE_OPTIONS is the old name)
+        weights = self.s("FEATURE_WEIGHTS") or self.s("FEATURE_OPTIONS")
+        for item in filter(None, (o.strip() for o in weights.split(","))):
+            cmd += f" --weight {shlex.quote(item)}"
+        for gone in ("FEATURE_RANDOM_WEIGHTS", "FEATURE_RANDOM_OPTIONS"):
+            if self.i(gone, 0) == 1:
+                self.echoit(f"{gone} was removed (random tag weights are gone); ignored")
+        # FEATURE_PSTRESS_TABLES=0: every feature stays off pstress's tables
+        if self.s("FEATURE_PSTRESS_TABLES") == "0":
+            cmd += " --no-pstress-tables"
+        # FEATURE_CHECKS=0: no checks and no max_rows trimming, so in a
+        # single-threaded run pstress's one session does all the work (repro)
+        if self.s("FEATURE_CHECKS") == "0":
+            cmd += " --no-checks"
+        self.echoit(cmd)
+        return self._spawn(cmd, out_path=f"{trial_dir}/features_runner.log")
+
+    def _live_feed(self):
+        """Feature lines go to pstress through the live socket (the default)."""
+        return bool(self._fed_features()) and self.s("FEATURE_FEED") != "file"
+
+    def _wait_live_socket(self, path, runner_pid, limit):
+        """Wait until the feature runner's live socket is up (it opens it after
+        its setup), the runner has exited, or `limit` seconds have passed."""
+        began = time.time()
+        proc = self._tracked_procs.get(runner_pid) if runner_pid else None
+        while time.time() - began < limit:
+            try:
+                if stat.S_ISSOCK(os.stat(path).st_mode):
+                    self.echoit(f"features: live socket up after {time.time() - began:.1f}s; starting pstress")
+                    return True
+            except OSError:
+                pass
+            if proc is None or proc.poll() is not None:
+                self.echoit("features: the feature runner exited before its live socket was up; starting pstress anyway")
+                return False
+            time.sleep(0.1)
+        self.echoit(f"features: no live socket after {limit}s; starting pstress anyway (it asks again every turn)")
+        return False
+
+    def _client_value(self, sql):
+        """One value from the trial's server (mysql client), or None."""
+        try:
+            out = subprocess.run([f"{self.s('BASEDIR')}/bin/mysql", "-uroot", f"-S{self.socket}", "-N", "-B", "-e", sql],
+                                 capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return out.stdout.strip() if out.returncode == 0 else None
+
+    def _server_now(self):
+        return self._client_value("SELECT NOW()")
+
+    def _wait_pstress_tables(self, since, pqproc, limit):
+        """Wait until pstress has recreated its database: a table tt_N created
+        at or after `since` (server time taken before pstress started). Its
+        "Starting random load" line cannot be used: pstress's stdout reaches
+        the log only when it exits. Gives up when pstress exits or after
+        `limit` seconds."""
+        began = time.time()
+        if since:
+            sql = ("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'test' "
+                   f"AND table_name LIKE 'tt\\_%' AND create_time >= '{since}'")
+            while time.time() - began < limit:
+                n = self._client_value(sql)
+                if n and n.isdigit() and int(n) > 0:
+                    self.echoit(f"features: pstress recreated its database in {time.time() - began:.1f}s; "
+                                f"starting the feature runner")
+                    return True
+                if pqproc.poll() is not None:
+                    return False
+                time.sleep(0.2)
+        self.echoit("features: could not see pstress recreate its database; starting the feature runner anyway")
+        return False
+
+    def _run_in_overrides(self):
+        """FEATURE_RUN_IN="vector_hnsw=pstress,encryption=pstress": where a
+        feature's lines run, whatever its feature.yaml says."""
+        out = {}
+        for item in filter(None, (x.strip() for x in self.s("FEATURE_RUN_IN").split(","))):
+            name, _, mode = item.partition("=")
+            out[name.strip()] = mode.strip()
+        return out
+
+    def _fed_features(self):
+        """Names of the enabled features whose lines run in pstress's threads:
+        run_in: pstress, the default (feature.yaml), unless FEATURE_RUN_IN says
+        otherwise. Their lines are fed to pstress-ps (live feed: --grammar-socket;
+        file feed: --grammar-file-reload)."""
+        if self.pxc == 1 or self.grp_rpl == 1:
+            return []
+        fed = []
+        for name in filter(None, (n.strip() for n in self.s("FEATURES").split(","))):
+            try:
+                text = read_text(f"{self.script_pwd}/features/{name}/feature.yaml")
+            except OSError:
+                continue
+            # the same rule as ext/pstress_ext/feature.py: run_in if given, else pstress
+            m = re.search(r"^run_in:\s*(\w+)", text, re.M)
+            run_in = m.group(1) if m else "pstress"
+            run_in = self._run_in_overrides().get(name, run_in)
+            if run_in == "pstress":
+                fed.append(name)
+        return fed
+
+    def _stop_features(self, pid, trial_dir, pqproc=None):
+        """Stop the feature runner before the server is killed, so its
+        summary is written and its threads do not log a flood of lost
+        connections. SIGTERM first; SIGKILL if it has not exited in 20s."""
+        proc = self._tracked_procs.get(pid) if pid else None
+        if proc is None:
+            return
+        # live feed: pstress asks for lines until its last statement, so let it
+        # finish first (at the timeout it is usually a few seconds from done);
+        # stopping the runner earlier gives its last seconds empty answers
+        if self._live_feed() and pqproc is not None and pqproc.poll() is None:
+            try:
+                pqproc.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                pass
+        if proc.poll() is None:
+            proc.send_signal(signal.SIGTERM)
+            try:
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                self.echoit("Feature runner did not stop after SIGTERM in 20s; killing it")
+                proc.kill()
+                proc.wait()
+        self._tracked_procs.pop(pid, None)
+        self._owned_pgids.discard(pid)
+        summary = f"{trial_dir}/features/summary.txt"
+        if os.path.exists(summary):
+            for line in read_text(summary).splitlines():
+                if line.startswith("== feature") or line.startswith("statements:") or "FAILED" in line or "UNEXPECTED" in line:
+                    self.echoit(f"features: {line.strip()}")
+            # pstress writes its per-thread totals as it exits; at the trial's
+            # timeout it is usually a few seconds from done (runs 248126 and
+            # 989719 needed more than 15 s), so give it up to 60 s; the mix
+            # report gives no share if a thread's totals are still missing
+            if pqproc is not None and pqproc.poll() is None:
+                try:
+                    pqproc.wait(timeout=60)
+                except subprocess.TimeoutExpired:
+                    pass
+            self._append_mix(trial_dir, summary)
+        else:
+            self.echoit(f"Feature runner wrote no summary; see {trial_dir}/features_runner.log")
+
+    def _pstress_has(self, option):
+        """Whether pstress-ps lists `option` in --help --verbose (checked once)."""
+        cache = self.__dict__.setdefault("_pstress_opts", {})
+        if option not in cache:
+            try:
+                out = subprocess.run([self.pstress_bin, "--help", "--verbose"], capture_output=True,
+                                     text=True, timeout=30).stdout
+            except Exception:
+                out = ""
+            cache[option] = re.search(rf"^{re.escape(option)}\b", out, re.M) is not None
+        return cache[option]
+
+    def _feature_mysqld(self):
+        """(module, entries) for the features' mysqld: lines, checked once per
+        run; a problem stops the run before the first mysqld start."""
+        if hasattr(self, "_fx_mysqld"):
+            return self._fx_mysqld
+        self._fx_mysqld = (None, [])
+        names = [n.strip() for n in self.s("FEATURES").split(",") if n.strip()]
+        if not names or self.pxc == 1 or self.grp_rpl == 1:
+            return self._fx_mysqld
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("pstress_mysqld_opts", str(Path(self.script_pwd) / "ext" / "mysqld_opts.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        entries = mod.load(f"{self.script_pwd}/features", names)
+        if not entries:
+            return self._fx_mysqld
+        known = None
+        try:
+            out = subprocess.run([self.mysqld_bin, "--no-defaults", "--verbose", "--help"],
+                                 capture_output=True, text=True, timeout=60).stdout
+            known = mod.known_options(out) or None
+        except Exception as e:
+            self.echoit(f"features: could not list mysqld's options ({e}); option names not checked")
+        probs = mod.problems(entries, known)
+        if probs:
+            for p in probs:
+                self.echoit(f"features: mysqld: {p}")
+            self.echoit("features: fix the mysqld: lines above (feature.yaml) or the run config; stopping")
+            sys.exit(1)
+        self._fx_mysqld = (mod, entries)
+        return self._fx_mysqld
+
+    def _add_feature_mysqld_options(self, trial_dir):
+        """Add this trial's values of the features' mysqld: lines to MYEXTRA
+        (the run config wins) and record them in features/mysqld.txt."""
+        mod, entries = self._feature_mysqld()
+        if not entries:
+            return
+        opts, notes = mod.choose(entries, self.s("SEED"), self.trial, self.s("MYEXTRA"))
+        for n in notes:
+            self.echoit(f"features: mysqld: {n}")
+        os.makedirs(f"{trial_dir}/features", exist_ok=True)
+        write_text(f"{trial_dir}/features/mysqld.txt", "".join(o + "\n" for o in opts))
+        if opts:
+            self.echoit(f"features: mysqld options for this trial: {' '.join(opts)}")
+            self.ps_extra = f"{self.ps_extra} {' '.join(shlex.quote(o) for o in opts)}"
+            write_text(f"{trial_dir}/MYEXTRA", f"{self.ps_extra}\n\n")
+
+    def _feed_threads(self):
+        """The threads added for feature lines (FEATURE_FEED_THREADS),
+        on top of THREADS, which stay pstress's own. 0 when THREADS=1: a
+        single-threaded run (often a repro) stays one session, and feature
+        lines run in that thread by weight instead."""
+        n = max(0, self.i("FEATURE_FEED_THREADS", 0))
+        if n and self.i("THREADS") <= 1:
+            if not getattr(self, "_feed_threads_said", False):
+                self._feed_threads_said = True
+                self.echoit(f"features: single-threaded run: feature lines run in pstress's one thread "
+                            f"by weight ({self._feed_weight()}); FEATURE_FEED_THREADS={n} not used")
+            return 0
+        return n
+
+    def _feed_weight(self):
+        """The --grammar-sql weight: FEATURE_FEED_WEIGHT (default 300), or 0
+        when FEATURE_FEED_THREADS gives feature lines their own threads. A
+        single-threaded run ignores FEATURE_FEED_THREADS; if the config set
+        the weight to 0 to go with it, the default 300 is used instead."""
+        weight = self.i("FEATURE_FEED_WEIGHT", 300)
+        threads_set = self.i("FEATURE_FEED_THREADS", 0) > 0
+        if threads_set and self.i("THREADS") <= 1:
+            return weight if weight > 0 else 300
+        if threads_set:
+            if weight > 0 and "FEATURE_FEED_WEIGHT" in (self.cfg or {}) and not getattr(self, "_feed_weight_said", False):
+                self.echoit(f"features: FEATURE_FEED_THREADS={self.i('FEATURE_FEED_THREADS', 0)} is set, so "
+                            f"FEATURE_FEED_WEIGHT={weight} is not used: the other pstress threads run no feature lines")
+                self._feed_weight_said = True
+            return 0
+        return weight
+
+    def _append_mix(self, trial_dir, summary):
+        """Add the share of feature lines vs pstress's own statements to
+        summary.txt (ext/mix.py). Only reads logs; never stops a run."""
+        try:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("pstress_mix", str(Path(self.script_pwd) / "ext" / "mix.py"))
+            mix = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mix)
+            lines, log_line = mix.report(trial_dir, self._feed_weight(), self._feed_threads())
+        except Exception as e:  # a report must not break a trial
+            self.echoit(f"features: no mix report ({e})")
+            return
+        with open(summary, "a") as f:
+            f.write("\n" + "\n".join(lines) + "\n")
+        self.echoit(f"features: {log_line}")
 
     # ------------------------------------------------------------------
     # Top level flow
@@ -2969,6 +3389,12 @@ class PstressRun:
         if signal_val not in (15, 4, 9):
             print(f"Invalid option SIGNAL={signal_val} passed. Exiting...")
             sys.exit(0)
+
+        # FRESH_DATADIR_PER_TRIAL=1: start every trial from the datadir template
+        # instead of the previous trial's datadir (upstream pstress-run.sh, 3dccf56)
+        if self.s("FRESH_DATADIR_PER_TRIAL", "0") not in ("0", "1"):
+            print(f"Invalid option FRESH_DATADIR_PER_TRIAL={self.s('FRESH_DATADIR_PER_TRIAL')} passed, use 0 or 1. Exiting...")
+            sys.exit(1)
 
         self.engine = self.s("ENGINE", "InnoDB")
         if self.engine == "RocksDB":
@@ -3284,7 +3710,7 @@ class PstressRun:
         self.echoit(f"pstress finished requested number of trials ({self.i('TRIALS')})... Terminating...")
         if self.pxc == 1 or self.grp_rpl == 1:
             self.echoit("Cleaning up any leftover processes...")
-            kill_pids = pids_matching(self.randomd)
+            kill_pids = harness_stray_pids(self.randomd, getattr(self, "pstress_bin", ""), self.echoit)
             if kill_pids:
                 self.echoit(f"Terminating the following PID's: {' '.join(str(p) for p in kill_pids)}")
                 for pid in kill_pids:
